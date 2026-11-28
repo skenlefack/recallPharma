@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { SpcSectionsEditor } from "@/components/SpcSectionsEditor";
 import { bff, describe } from "@/lib/bff";
 import {
   type Component,
@@ -46,7 +47,7 @@ export function ProposalEditor(props: Props) {
   const [bulk, setBulk] = useState<SourceRef>({ document_id: props.documents[0]?.id ?? 0, page: 1 });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const spc = p.spc ?? { languages: [], posology: "", contraindications: [], restrictions: [], withdrawal_periods: [] };
+  const spc = p.spc ?? { languages: [], posology: "", contraindications: [], restrictions: [], withdrawal_periods: [], sections: [] };
 
   const set = (patch: Partial<PayloadIn>) => setP({ ...p, ...patch });
   const setProduct = (patch: Partial<PayloadIn["product"]>) => set({ product: { ...p.product, ...patch } });
@@ -58,11 +59,23 @@ export function ProposalEditor(props: Props) {
   const setPeriod = (i: number, patch: Partial<WithdrawalIn>) =>
     setSpc({ withdrawal_periods: periods.map((w, j) => (j === i ? { ...w, ...patch } : w)) });
   const prohibitions = (spc.restrictions ?? []).filter((r) => r.type === "interdiction");
+  // Champ non contrôlé : sa clé change quand une rubrique y est reprise, pour réafficher la valeur.
+  const [contraKey, setContraKey] = useState(0);
+  const copyRubric = (rubric: string, text: string) => {
+    if (rubric === "3.9") setSpc({ posology: text });
+    if (rubric === "3.3") {
+      setSpc({ contraindications: text.split(/\n+|(?<=\.)\s+(?=[A-ZÉÈÀ])/).map((x) => x.trim()).filter(Boolean) });
+      setContraKey((k) => k + 1);
+    }
+  };
 
   async function save() {
     setBusy(true);
     setError(null);
-    const body = { payload: { ...p, expiry_date: p.expiry_date || null }, provenance: prov, authorisation_id: props.authorisationId ?? null };
+    // Une rubrique laissée vide n'est pas envoyée : elle n'apporte aucun texte à citer.
+    const sections = (spc.sections ?? []).filter((s) => s.text.trim());
+    const payload = { ...p, expiry_date: p.expiry_date || null, spc: { ...spc, sections } };
+    const body = { payload, provenance: prov, authorisation_id: props.authorisationId ?? null };
     try {
       const saved = props.proposalId
         ? await bff<Proposal>(`/v1/curation/proposals/${props.proposalId}`, {
@@ -237,6 +250,7 @@ export function ProposalEditor(props: Props) {
         <label className="field">
           Contre-indications (une par ligne ; vide = aucune)
           <textarea
+            key={contraKey}
             defaultValue={(spc.contraindications ?? []).join("\n")}
             onBlur={(e) => setSpc({ contraindications: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean) })}
           />
@@ -320,6 +334,12 @@ export function ProposalEditor(props: Props) {
             Ajouter un délai
           </button>
         </div>
+        <SpcSectionsEditor
+          sections={spc.sections ?? []}
+          documents={props.documents}
+          onChange={(sections) => setSpc({ sections })}
+          onCopy={copyRubric}
+        />
       </section>
 
       <section className="card stack">

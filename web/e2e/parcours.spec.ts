@@ -124,7 +124,7 @@ test("circuit A → B → C : une nouvelle AMM est publiée après double valida
   await product.getByLabel("Unité").fill("mg");
   await product.getByLabel("Base").fill("par mL");
   const rcp = card(page, "RCP");
-  await rcp.getByLabel("Posologie").fill("20 mg/kg en IM, deux injections à 48 h d'intervalle");
+  await rcp.getByLabel("Posologie", { exact: true }).fill("20 mg/kg en IM, deux injections à 48 h d'intervalle");
   await rcp.getByRole("button", { name: "Ajouter un délai" }).click();
   await rcp.getByLabel("Espèce", { exact: true }).fill("bovins");
   await rcp.getByLabel("Denrée", { exact: true }).fill("viande et abats");
@@ -142,11 +142,21 @@ test("circuit A → B → C : une nouvelle AMM est publiée après double valida
   await page.goto(url);
   const sources = page.getByRole("button", { name: "Afficher la source" });
   await expect(page.getByRole("button", { name: "Valider" })).toBeDisabled();
+  await expect(page.getByText("La page source s'affiche ici.")).toBeVisible();
   const total = await sources.count();
   expect(total).toBe(14);
   for (let left = total; left > 0; left--) {
     await sources.first().click();
     await expect(sources).toHaveCount(left - 1);
+    if (left === total) {
+      const viewer = page.locator(".source-viewer");
+      await expect(viewer.locator("iframe")).toHaveAttribute("src", /\/api\/bff\/v1\/curation\/documents\/\d+\/file#page=1/);
+      await expect(viewer).toContainText("page 1");
+      const file = await page.request.get((await viewer.locator("iframe").getAttribute("src"))!.split("#")[0]);
+      expect(file.status()).toBe(200);
+      expect(file.headers()["content-type"]).toBe("application/pdf");
+      expect((await file.body()).toString()).toContain(`décision fictive ${stamp}`);
+    }
   }
   for (const box of await page.getByRole("checkbox").all()) await box.check();
   await page.getByRole("button", { name: "Valider" }).click();
@@ -173,6 +183,39 @@ test("circuit A → B → C : une nouvelle AMM est publiée après double valida
   await expect(page.getByText(`Produit-E${stamp}`)).toBeVisible();
   await page.getByText(`Produit-E${stamp}`).click();
   await expect(page.getByText("Preuve A · Confirmé")).toBeVisible();
+});
+
+test("RCP : les rubriques sont extraites du PDF déposé, relues, puis jointes à la proposition", async ({ page }) => {
+  test.setTimeout(90_000);
+  const stamp = Date.now().toString().slice(-6);
+  await login(page, "cpt-06");
+  await page.goto("/validation/documents");
+  const pdf = readFileSync(path.join(__dirname, "fixtures", "rcp-specimen.pdf"));
+  await page.getByLabel("Fichier (PDF, image)").setInputFiles({
+    name: `rcp-${stamp}.pdf`,
+    mimeType: "application/pdf",
+    buffer: Buffer.concat([pdf, Buffer.from(`%${stamp}\n`)]), // empreinte unique à chaque passage
+  });
+  await page.getByLabel("Titre").fill(`RCP ${stamp} (SPÉCIMEN)`);
+  await page.getByLabel("Date du document").fill("2027-08-20");
+  await page.getByRole("button", { name: "Déposer" }).click();
+  const deposited = page.getByText(/Document n° (\d+) enregistré/);
+  await expect(deposited).toBeVisible();
+  const id = (await deposited.innerText()).match(/n° (\d+)/)![1];
+
+  await page.goto("/validation/nouvelle");
+  await page.getByLabel("Document source").selectOption(id);
+  await page.getByRole("button", { name: "Extraire les rubriques" }).click();
+  await expect(page.locator(".spc-flash")).toContainText("10 rubriques extraites sur 3 pages");
+  await expect(page.locator(".spc-flash")).toContainText("Non trouvées : 3.5, 3.11");
+  await expect(page.getByLabel("Texte de la rubrique 3.12")).toHaveValue(/^Viande et abats : 30 jours\./);
+  await expect(page.getByLabel("Page de la rubrique 3.12")).toHaveValue("2");
+
+  // Reprise de la rubrique 3.9 dans le champ structuré, puis correction à la main.
+  await page.getByRole("button", { name: "Reprendre en posologie" }).click();
+  await expect(page.getByRole("textbox", { name: /^Posologie/ })).toHaveValue(/^Voie intramusculaire\. 20 mg\/kg/);
+  await page.getByRole("button", { name: "Retirer la rubrique 2" }).click();
+  await expect(page.getByLabel("Texte de la rubrique 2")).toHaveCount(0);
 });
 
 test("copilot : tableau du registre, réponse contrôlée, affinage, abstention, signalement", async ({ page }) => {

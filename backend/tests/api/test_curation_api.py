@@ -132,6 +132,17 @@ def test_document_capture_ct_ing_01_02(client: TestClient, document_id: int) -> 
     assert tech.status_code == 403
 
 
+def test_source_document_is_served_to_circuit_roles_only(client: TestClient, document_id: int) -> None:
+    r = client.get(f"/v1/curation/documents/{document_id}/file", headers=as_user(A))
+    assert r.status_code == 200
+    assert r.content == b"%PDF-1.7 decision fictive"
+    assert r.headers["content-type"] == "application/pdf"
+    assert r.headers["content-disposition"].startswith("inline")
+    assert client.get(f"/v1/curation/documents/{document_id}/file", headers=as_user(TECH)).status_code == 403
+    assert client.get(f"/v1/curation/documents/{document_id}/file", headers=as_user("cpt-03")).status_code == 403
+    assert client.get("/v1/curation/documents/999999/file", headers=as_user(A)).status_code == 404
+
+
 def test_new_authorisation_full_circuit_ct_val_01_02(client: TestClient, document_id: int) -> None:
     payload = new_payload()
     r = client.post("/v1/curation/proposals", headers=as_user(A), json={"payload": payload, "provenance": {}})
@@ -291,6 +302,79 @@ def test_ambiguous_strength_cannot_be_submitted_rg_07(client: TestClient, docume
     ).json()["id"]
     r = client.post(f"/v1/curation/proposals/{pid}/submit", headers=as_user(A))
     assert r.status_code == 422 and "sans base déclarée" in r.json()["title"]
+
+
+def test_spc_sections_extracted_from_pdf_are_validated_then_published_and_indexed(client: TestClient) -> None:
+    from tests.domain.test_spc_extraction import PAGE_1, PAGE_2, PAGE_3
+    from tests.pdf_fixture import make_pdf
+
+    doc = upload(client, make_pdf([PAGE_1, PAGE_2, PAGE_3]), title="RCP Produit-400 (SPÉCIMEN)").json()["id"]
+    assert client.post(f"/v1/curation/documents/{doc}/spc-extraction", headers=as_user(TECH)).status_code == 403
+    r = client.post(f"/v1/curation/documents/{doc}/spc-extraction", headers=as_user(A))
+    assert r.status_code == 200, r.text
+    extraction = r.json()
+    assert extraction["page_count"] == 3
+    assert [x["rubric"] for x in extraction["sections"]] == [
+        "1",
+        "2",
+        "3.1",
+        "3.2",
+        "3.3",
+        "3.4",
+        "3.9",
+        "3.12",
+        "6",
+        "7",
+    ]
+    assert extraction["missing"] == ["3.5", "3.11"]
+    withdrawal = next(x for x in extraction["sections"] if x["rubric"] == "3.12")
+    assert withdrawal["page"] == 2 and withdrawal["text"].startswith("Viande et abats : 30 jours.")
+
+    # Le préparateur relit, corrige au besoin, et joint les rubriques à la proposition.
+    payload = new_payload()
+    payload["ma_number"] = "PA-V-2027-0400"
+    payload["product"]["name"] = "Produit-400"
+    payload["spc"]["sections"] = [
+        {k: x[k] for k in ("rubric", "language", "text", "page", "document_id")} for x in extraction["sections"]
+    ]
+    bad = copy.deepcopy(payload)
+    bad["spc"]["sections"][0]["rubric"] = "9.9"
+    assert (
+        client.post(
+            "/v1/curation/proposals", headers=as_user(A), json={"payload": bad, "provenance": provenance(doc)}
+        ).status_code
+        == 422
+    )
+    pid = client.post(
+        "/v1/curation/proposals", headers=as_user(A), json={"payload": payload, "provenance": provenance(doc)}
+    ).json()["id"]
+    client.post(f"/v1/curation/proposals/{pid}/submit", headers=as_user(A))
+    view_all(client, pid, B)
+    assert first_validate(client, pid).json()["state"] == "en seconde validation"
+    form = client.get(f"/v1/curation/proposals/{pid}/blind-entry", headers=as_user(C)).json()
+    assert form["payload"]["spc"]["sections"] is None  # le texte révélerait posologie et temps d'attente
+    published = client.post(f"/v1/curation/proposals/{pid}/blind-entry", headers=as_user(C), json=blind_from(payload))
+    ma_id = published.json()["authorisation_id"]
+
+    sections = client.get(f"/v1/authorisations/{ma_id}/spc/sections").json()
+    assert len(sections) == 10
+    published_12 = next(x for x in sections if x["rubric"] == "3.12")
+    assert published_12["page"] == 2 and published_12["source_title"] == "RCP Produit-400 (SPÉCIMEN)"
+    found = client.get(
+        "/v1/spc-passages", params={"q": "taureaux reproduction", "jurisdiction": "PA", "ma_ids": ma_id}
+    ).json()
+    assert found["mode"] == "hybride" and any("taureaux" in h["text"] for h in found["passages"])
+
+
+def test_spc_extraction_rejects_non_pdf_and_scans(client: TestClient) -> None:
+    from tests.pdf_fixture import make_pdf
+
+    not_pdf = upload(client, b"ceci n'est pas un PDF", title="Note").json()["id"]
+    r = client.post(f"/v1/curation/documents/{not_pdf}/spc-extraction", headers=as_user(A))
+    assert r.status_code == 422 and r.json()["type"].endswith("/unreadable_pdf")
+    scan = upload(client, make_pdf(["", ""]), title="Scan").json()["id"]
+    r = client.post(f"/v1/curation/documents/{scan}/spc-extraction", headers=as_user(A))
+    assert r.status_code == 422 and "scanné" in r.json()["title"]
 
 
 def test_audit_chain_intact_after_workflow(client: TestClient) -> None:

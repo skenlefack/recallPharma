@@ -165,6 +165,7 @@ def mask_blind_fields(payload: Mapping[str, Any]) -> dict[str, Any]:
     spc = dict(masked.get("spc") or {})
     spc["posology"] = None
     spc["withdrawal_periods"] = None
+    spc["sections"] = None  # le texte du RCP (posologie, temps d'attente) révélerait les valeurs à ressaisir
     masked["spc"] = spc
     return masked
 

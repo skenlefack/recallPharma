@@ -6,6 +6,7 @@ sont ajoutés, jamais supprimés. Un changement de forme ou de composition crée
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import date
 from decimal import Decimal
@@ -17,6 +18,10 @@ from sqlalchemy.orm import Session
 from recallpharma.db import models as m
 from recallpharma.domain.curation import ProposalState, canonical_number, normalise_text
 from recallpharma.domain.identifiers import normalise_ma_number
+from recallpharma.domain.passages import rubric_title, split_section
+from recallpharma.retrieval.embeddings import get_embedder
+
+log = logging.getLogger(__name__)
 
 
 def _d(value: str | None) -> date | None:
@@ -157,7 +162,56 @@ def spc_payload(spc: m.SpcVersion) -> dict[str, Any]:
             }
             for w in spc.withdrawal_periods
         ],
+        "sections": [
+            {
+                "rubric": s.rubric,
+                "language": s.language,
+                "text": s.text,
+                "page": s.page,
+                "document_id": s.source_document_id,
+            }
+            for s in spc.sections
+        ],
     }
+
+
+def _sections(session: Session, product_name: str, sections: list[dict[str, Any]]) -> list[m.SpcSection]:
+    """Rubriques du RCP publié, découpées en passages dans la même transaction que la publication (D4)."""
+    rows = []
+    for s in sections:
+        title = rubric_title(s["rubric"], s["language"])
+        document = session.get(m.SourceDocument, s["document_id"]) if s.get("document_id") else None
+        rows.append(
+            m.SpcSection(
+                rubric=s["rubric"],
+                language=s["language"],
+                title=title,
+                text=s["text"],
+                page=s.get("page"),
+                source_title=document.title if document else None,
+                source_document_id=document.id if document else None,
+                passages=[
+                    m.SpcPassage(rank=c.rank, heading=f"{product_name} — {title}", text=c.text)
+                    for c in split_section(s["text"])
+                ],
+            )
+        )
+    return rows
+
+
+def _index(passages: list[m.SpcPassage]) -> None:
+    """Plongements des nouveaux passages. Serveur de plongements absent ou en panne : la publication n'échoue pas ;
+    la recherche plein texte les trouve déjà, et `python -m recallpharma.retrieval.search` complétera l'index."""
+    embedder = get_embedder()
+    if embedder is None or not passages:
+        return
+    try:
+        vectors = embedder.embed([f"{p.heading}. {p.text}" for p in passages])
+    except Exception:  # toute panne du serveur de plongements est différée, jamais bloquante
+        log.warning("plongements différés pour %d passages", len(passages), exc_info=True)
+        return
+    for passage, vector in zip(passages, vectors, strict=True):
+        passage.embedding, passage.embedding_model = vector, embedder.model_id
 
 
 def publish(session: Session, proposal: m.Proposal, today: date) -> m.Authorisation:
@@ -229,7 +283,10 @@ def publish(session: Session, proposal: m.Proposal, today: date) -> m.Authorisat
             )
             for w in spc.get("withdrawal_periods") or []
         ]
+        version.sections = _sections(session, product.name, spc.get("sections") or [])
         session.add(version)
+        session.flush()
+        _index([p for s in version.sections for p in s.passages])
 
     # Une seule version publiée par AMM : la précédente passe à l'historique.
     session.execute(

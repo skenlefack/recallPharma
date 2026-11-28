@@ -807,6 +807,149 @@
         }
       }
     },
+    "/v1/curation/documents/{document_id}/file": {
+      "get": {
+        "tags": [
+          "validation"
+        ],
+        "summary": "Document File",
+        "description": "Le document source tel que déposé, affiché à côté de la saisie (préparation, validations, arbitrage).\nRéservé aux rôles du circuit ; jamais à l'administrateur technique (RG-32).",
+        "operationId": "document_file_v1_curation_documents__document_id__file_get",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-recallpharma-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Recallpharma-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/curation/documents/{document_id}/spc-extraction": {
+      "post": {
+        "tags": [
+          "validation"
+        ],
+        "summary": "Extract Spc",
+        "description": "Rubriques du RCP lues dans un PDF déposé : une proposition de saisie, que le préparateur relit, corrige et\nsoumet au circuit de validation. Rien n'est publié ni enregistré ici.",
+        "operationId": "extract_spc_v1_curation_documents__document_id__spc_extraction_post",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-recallpharma-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Recallpharma-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpcExtractionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/curation/proposals": {
       "get": {
         "tags": [
@@ -6083,6 +6226,48 @@
         ],
         "title": "EvidenceOut"
       },
+      "ExtractedSectionOut": {
+        "properties": {
+          "rubric": {
+            "type": "string",
+            "title": "Rubric"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "fr",
+              "en"
+            ],
+            "title": "Language"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "document_id": {
+            "type": "integer",
+            "title": "Document Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rubric",
+          "language",
+          "title",
+          "text",
+          "page",
+          "document_id"
+        ],
+        "title": "ExtractedSectionOut"
+      },
       "FeedbackIn": {
         "properties": {
           "rating": {
@@ -7984,6 +8169,40 @@
         ],
         "title": "SourceRef"
       },
+      "SpcExtractionOut": {
+        "properties": {
+          "document_id": {
+            "type": "integer",
+            "title": "Document Id"
+          },
+          "page_count": {
+            "type": "integer",
+            "title": "Page Count"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ExtractedSectionOut"
+            },
+            "type": "array",
+            "title": "Sections"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "page_count",
+          "sections",
+          "missing"
+        ],
+        "title": "SpcExtractionOut"
+      },
       "SpcIn": {
         "properties": {
           "languages": {
@@ -8037,6 +8256,14 @@
             },
             "type": "array",
             "title": "Withdrawal Periods",
+            "default": []
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/SpcSectionIn"
+            },
+            "type": "array",
+            "title": "Sections",
             "default": []
           }
         },
@@ -8109,6 +8336,58 @@
           "restrictions"
         ],
         "title": "SpcOut"
+      },
+      "SpcSectionIn": {
+        "properties": {
+          "rubric": {
+            "type": "string",
+            "title": "Rubric"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "fr",
+              "en"
+            ],
+            "title": "Language"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Text"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rubric",
+          "language",
+          "text"
+        ],
+        "title": "SpcSectionIn",
+        "description": "Rubrique du RCP telle qu'elle figure dans le document (extraite puis relue par le préparateur)."
       },
       "SubstanceCandidate": {
         "properties": {

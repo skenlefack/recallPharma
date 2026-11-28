@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from pydantic import BaseModel, Field
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,10 +17,13 @@ from recallpharma.api.auth import IdentityDep
 from recallpharma.api.problems import Problem
 from recallpharma.config import get_settings
 from recallpharma.curation import service
+from recallpharma.curation.pdf_text import PdfTextError, page_texts
 from recallpharma.db import models as m
 from recallpharma.db.audit import record
 from recallpharma.db.session import get_session
 from recallpharma.domain import curation as c
+from recallpharma.domain.passages import RUBRICS
+from recallpharma.domain.spc_extraction import extract_sections, missing_rubrics
 
 router = APIRouter(prefix="/v1/curation", tags=["validation"])
 
@@ -146,12 +150,30 @@ class WithdrawalIn(BaseModel):
     spc_text: str | None = None
 
 
+class SpcSectionIn(BaseModel):
+    """Rubrique du RCP telle qu'elle figure dans le document (extraite puis relue par le préparateur)."""
+
+    rubric: str
+    language: Literal["fr", "en"]
+    text: str = Field(min_length=1)
+    page: int | None = Field(default=None, ge=1)
+    document_id: int | None = None
+
+    @field_validator("rubric")
+    @classmethod
+    def known_rubric(cls, v: str) -> str:
+        if v not in RUBRICS:
+            raise ValueError(f"rubrique inconnue : {v}")
+        return v
+
+
 class SpcIn(BaseModel):
     languages: list[str] = []
     posology: str | None = None
     contraindications: list[str] = []
     restrictions: list[dict[str, str | None]] = []
     withdrawal_periods: list[WithdrawalIn] = []
+    sections: list[SpcSectionIn] = []
 
 
 class PayloadIn(BaseModel):
@@ -352,6 +374,76 @@ def list_documents(db: DB, actor: ActorDep) -> list[DocumentOut]:
         )
         for d in rows
     ]
+
+
+@router.get("/documents/{document_id}/file", response_class=FileResponse)
+def document_file(db: DB, actor: ActorDep, document_id: int) -> FileResponse:
+    """Le document source tel que déposé, affiché à côté de la saisie (préparation, validations, arbitrage).
+    Réservé aux rôles du circuit ; jamais à l'administrateur technique (RG-32)."""
+    if actor.has(c.Role.TECH_ADMIN) or not actor.has(*c.CURATOR_ROLES, c.Role.PRODUCT_LEAD):
+        raise Problem(403, "forbidden", "Rôle de validation requis")
+    doc = db.get(m.SourceDocument, document_id)
+    if doc is None or doc.storage_key is None:
+        raise Problem(404, "not_found", "Document source introuvable")
+    path = Path(get_settings().storage_dir) / doc.storage_key
+    if not path.is_file():
+        raise Problem(404, "not_found", "Fichier absent du stockage")
+    return FileResponse(
+        path,
+        media_type=doc.media_type or "application/octet-stream",
+        filename=doc.filename or f"document-{doc.id}",
+        content_disposition_type="inline",
+        headers={"cache-control": "private, max-age=300", "x-content-type-options": "nosniff"},
+    )
+
+
+class ExtractedSectionOut(BaseModel):
+    rubric: str
+    language: Literal["fr", "en"]
+    title: str
+    text: str
+    page: int
+    document_id: int
+
+
+class SpcExtractionOut(BaseModel):
+    document_id: int
+    page_count: int
+    sections: list[ExtractedSectionOut]
+    missing: list[str]  # rubriques retenues non trouvées : à saisir ou à vérifier
+
+
+@router.post("/documents/{document_id}/spc-extraction", response_model=SpcExtractionOut)
+def extract_spc(db: DB, actor: ActorDep, document_id: int) -> SpcExtractionOut:
+    """Rubriques du RCP lues dans un PDF déposé : une proposition de saisie, que le préparateur relit, corrige et
+    soumet au circuit de validation. Rien n'est publié ni enregistré ici."""
+    c.check_prepare(actor)
+    doc = db.get(m.SourceDocument, document_id)
+    if doc is None or doc.storage_key is None:
+        raise Problem(404, "not_found", "Document source introuvable")
+    path = Path(get_settings().storage_dir) / doc.storage_key
+    if not path.is_file():
+        raise Problem(404, "not_found", "Fichier absent du stockage")
+    try:
+        pages = page_texts(path.read_bytes())
+    except PdfTextError as e:
+        raise Problem(422, "unreadable_pdf", "Document illisible : un PDF est attendu", str(e)) from e
+    if not any(p.strip() for p in pages):
+        raise Problem(
+            422, "no_text", "Ce PDF ne contient pas de texte (document scanné) : saisir les rubriques à la main"
+        )
+    sections = extract_sections(pages)
+    return SpcExtractionOut(
+        document_id=doc.id,
+        page_count=len(pages),
+        sections=[
+            ExtractedSectionOut(
+                rubric=s.rubric, language=s.language, title=s.title, text=s.text, page=s.page, document_id=doc.id
+            )
+            for s in sections
+        ],
+        missing=missing_rubrics(sections),
+    )
 
 
 @router.get("/proposals", response_model=list[ProposalOut])

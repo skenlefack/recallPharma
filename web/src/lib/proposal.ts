@@ -88,7 +88,7 @@ export function emptyPayload(): PayloadIn {
       target_species: [],
       components: [],
     },
-    spc: { languages: ["fr"], posology: "", contraindications: [], restrictions: [], withdrawal_periods: [] },
+    spc: { languages: ["fr"], posology: "", contraindications: [], restrictions: [], withdrawal_periods: [], sections: [] },
   };
 }
 

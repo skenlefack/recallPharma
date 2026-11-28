@@ -247,6 +247,8 @@ class SpcSection(Base):
     text: Mapped[str] = mapped_column(Text)
     page: Mapped[int | None] = mapped_column(Integer)
     source_title: Mapped[str | None] = mapped_column(Text)
+    # Document source déposé (circuit de validation) ; vide pour les RCP du jeu de démonstration.
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("reg.source_document.id"))
 
     passages: Mapped[list[SpcPassage]] = relationship(lazy="selectin", order_by="SpcPassage.rank")
 

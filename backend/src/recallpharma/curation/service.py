@@ -212,6 +212,7 @@ def view_source(session: Session, actor: c.Actor, proposal_id: int, field: str) 
         "page": int(ref["page"]),
         "zone": ref.get("zone"),
         "sha256": document.sha256,
+        "media_type": document.media_type,
     }
 
 

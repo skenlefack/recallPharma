@@ -221,6 +221,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/curation/documents/{document_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Document File
+         * @description Le document source tel que déposé, affiché à côté de la saisie (préparation, validations, arbitrage).
+         *     Réservé aux rôles du circuit ; jamais à l'administrateur technique (RG-32).
+         */
+        get: operations["document_file_v1_curation_documents__document_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/curation/documents/{document_id}/spc-extraction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extract Spc
+         * @description Rubriques du RCP lues dans un PDF déposé : une proposition de saisie, que le préparateur relit, corrige et
+         *     soumet au circuit de validation. Rien n'est publié ni enregistré ici.
+         */
+        post: operations["extract_spc_v1_curation_documents__document_id__spc_extraction_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/curation/proposals": {
         parameters: {
             query?: never;
@@ -1505,6 +1547,24 @@ export interface components {
             /** Missing For A */
             missing_for_a: string | null;
         };
+        /** ExtractedSectionOut */
+        ExtractedSectionOut: {
+            /** Rubric */
+            rubric: string;
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "fr" | "en";
+            /** Title */
+            title: string;
+            /** Text */
+            text: string;
+            /** Page */
+            page: number;
+            /** Document Id */
+            document_id: number;
+        };
         /** FeedbackIn */
         FeedbackIn: {
             /**
@@ -2134,6 +2194,17 @@ export interface components {
             /** Zone */
             zone?: string | null;
         };
+        /** SpcExtractionOut */
+        SpcExtractionOut: {
+            /** Document Id */
+            document_id: number;
+            /** Page Count */
+            page_count: number;
+            /** Sections */
+            sections: components["schemas"]["ExtractedSectionOut"][];
+            /** Missing */
+            missing: string[];
+        };
         /** SpcIn */
         SpcIn: {
             /**
@@ -2160,6 +2231,11 @@ export interface components {
              * @default []
              */
             withdrawal_periods: components["schemas"]["WithdrawalIn"][];
+            /**
+             * Sections
+             * @default []
+             */
+            sections: components["schemas"]["SpcSectionIn"][];
         };
         /** SpcOut */
         SpcOut: {
@@ -2177,6 +2253,25 @@ export interface components {
             restrictions: {
                 [key: string]: string | null;
             }[];
+        };
+        /**
+         * SpcSectionIn
+         * @description Rubrique du RCP telle qu'elle figure dans le document (extraite puis relue par le préparateur).
+         */
+        SpcSectionIn: {
+            /** Rubric */
+            rubric: string;
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "fr" | "en";
+            /** Text */
+            text: string;
+            /** Page */
+            page?: number | null;
+            /** Document Id */
+            document_id?: number | null;
         };
         /** SubstanceCandidate */
         SubstanceCandidate: {
@@ -2782,6 +2877,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    document_file_v1_curation_documents__document_id__file_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extract_spc_v1_curation_documents__document_id__spc_extraction_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpcExtractionOut"];
                 };
             };
             /** @description Validation Error */
