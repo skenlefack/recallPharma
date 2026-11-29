@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -18,10 +20,12 @@ from recallpharma.api.problems import Problem
 from recallpharma.config import get_settings
 from recallpharma.curation import service
 from recallpharma.curation.pdf_text import PdfTextError, page_texts
+from recallpharma.curation.tabular import TableError, read_table
 from recallpharma.db import models as m
 from recallpharma.db.audit import record
 from recallpharma.db.session import get_session
 from recallpharma.domain import curation as c
+from recallpharma.domain.list_import import COLUMNS, ImportFormatError
 from recallpharma.domain.passages import RUBRICS
 from recallpharma.domain.spc_extraction import extract_sections, missing_rubrics
 
@@ -443,6 +447,77 @@ def extract_spc(db: DB, actor: ActorDep, document_id: int) -> SpcExtractionOut:
             for s in sections
         ],
         missing=missing_rubrics(sections),
+    )
+
+
+class ImportedOut(BaseModel):
+    line: int
+    proposal_id: int
+    ma_number: str
+    name: str
+    issues: int  # points à compléter avant soumission (posologie, délais d'attente…)
+
+
+class ImportErrorOut(BaseModel):
+    line: int
+    column: str | None
+    message: str
+
+
+class ImportReportOut(BaseModel):
+    document_id: int
+    filename: str
+    rows: int
+    created: list[ImportedOut]
+    errors: list[ImportErrorOut]
+
+
+@router.get("/imports/template", response_class=Response)
+def import_template(actor: ActorDep) -> Response:
+    """Modèle CSV de liste à importer (séparateur « ; », lisible par Excel) : en-têtes, puis une ligne d'exemple."""
+    c.check_prepare(actor)
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter=";", lineterminator="\r\n")
+    writer.writerow([col.key for col in COLUMNS])
+    writer.writerow([col.example for col in COLUMNS])
+    return Response(
+        ("﻿" + out.getvalue()).encode("utf-8"),  # marque d'ordre : Excel lit alors l'UTF-8
+        media_type="text/csv; charset=utf-8",
+        headers={"content-disposition": 'attachment; filename="modele-liste-amm.csv"'},
+    )
+
+
+@router.post("/imports", response_model=ImportReportOut, status_code=201)
+async def import_list(
+    db: DB,
+    actor: ActorDep,
+    file: Annotated[UploadFile, File()],
+    document_id: Annotated[int, Form()],
+) -> ImportReportOut:
+    """CU-13, EXF-ING-06 : un fichier CSV ou XLSX tiré d'une liste officielle déposée comme document source.
+    Les lignes valides deviennent des propositions ; le rapport cite chaque ligne écartée et son motif."""
+    c.check_prepare(actor)
+    filename = file.filename or "liste"
+    try:
+        headers, rows = read_table(filename, await file.read())
+        created, errors = service.import_list(db, actor, document_id, filename, headers, rows)
+    except (TableError, ImportFormatError) as e:
+        raise Problem(422, "invalid_import_file", str(e)) from e
+    return ImportReportOut(
+        document_id=document_id,
+        filename=filename,
+        rows=len(created) + len(errors),
+        created=[
+            ImportedOut(
+                line=row.line,
+                proposal_id=p.id,
+                ma_number=str(p.payload["ma_number"]),
+                name=str(p.payload["product"]["name"]),
+                issues=len(c.publication_issues(p.payload, p.provenance)),
+            )
+            for row, p in created
+        ],
+        errors=[ImportErrorOut(line=e.line, column=e.column, message=e.message) for e in errors],
     )
 
 

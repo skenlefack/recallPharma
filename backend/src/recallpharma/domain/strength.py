@@ -44,6 +44,29 @@ def normalise_percentage(as_stated: str, declared_basis: str | None = None) -> S
     return Strength(as_stated, value.normalize(), unit, per)
 
 
+# Teneur « valeur unité/base » (espaces, insécables compris, entre les milliers),
+# par exemple 100 mg/mL, 2,5 g/kg, 500 000 UI/mL, 50 mg/comprimé.
+_RATIO = re.compile(
+    r"^\s*(\d+(?:[   ]\d{3})*(?:[.,]\d+)?)\s*(mg|g|µg|μg|mcg|ui|mL|ml)\s*(?:/|par\s)\s*(\S.*?)\s*$",
+    re.IGNORECASE,
+)
+_UNITS = {"ui": "UI", "ml": "mL", "μg": "µg", "mcg": "µg"}
+
+
+def parse_strength(as_stated: str) -> Strength:
+    """Teneur telle qu'écrite dans une liste : « 100 mg/mL » → 100 mg par mL ; un pourcentage suit RG-07 ; toute
+    autre écriture reste ambiguë (valeur conservée telle quelle, publication bloquée jusqu'à précision)."""
+    if _PERCENT.match(as_stated):
+        return normalise_percentage(as_stated)
+    m = _RATIO.match(as_stated)
+    if not m:
+        return Strength(as_stated, None, None, None)
+    digits = re.sub(r"[   ]", "", m.group(1)).replace(",", ".")
+    unit = _UNITS.get(m.group(2).lower(), m.group(2).lower())
+    basis = _UNITS.get(m.group(3).lower(), m.group(3))
+    return Strength(as_stated, Decimal(digits).normalize(), unit, f"par {basis}")
+
+
 @dataclass(frozen=True, slots=True)
 class ActiveQuantity:
     as_labelled: Decimal

@@ -4740,3 +4740,24 @@ a.admin-kpi:hover::after {
     flex-wrap: wrap;
   }
 }
+
+/* Import d'une liste officielle : colonnes du modèle */
+.import-format {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+}
+.import-format > div {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) 1fr;
+  gap: 12px;
+}
+.import-format dd {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .import-format > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}

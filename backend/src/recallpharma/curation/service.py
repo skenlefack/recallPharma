@@ -13,6 +13,14 @@ from recallpharma.db import models as m
 from recallpharma.db.audit import record
 from recallpharma.domain import curation as c
 from recallpharma.domain.identifiers import normalise_ma_number
+from recallpharma.domain.list_import import (
+    ImportContext,
+    ImportedRow,
+    RowError,
+    check_rows,
+    fold,
+    normalise_headers,
+)
 
 
 def actor_for(session: Session, account_id: str) -> c.Actor:
@@ -108,6 +116,56 @@ def create(
     session.flush()
     _step(session, p, actor, "création", c.ProposalState.PROPOSED.value, {"origin": origin})
     return p
+
+
+def _registered_numbers(session: Session) -> frozenset[tuple[str, str]]:
+    """Numéros déjà pris (RG-01) : AMM du registre et propositions encore dans le circuit."""
+    taken = {
+        (j, n)
+        for j, n in session.execute(select(m.Authorisation.jurisdiction_code, m.Authorisation.ma_number_normalized))
+    }
+    open_states = [s.value for s in c.ProposalState if s not in c.FINAL_STATES]
+    for payload in session.scalars(select(m.Proposal.payload).where(m.Proposal.state.in_(open_states))):
+        if payload.get("jurisdiction") and payload.get("ma_number"):
+            taken.add((str(payload["jurisdiction"]), normalise_ma_number(str(payload["ma_number"]))))
+    return frozenset(taken)
+
+
+def import_list(
+    session: Session, actor: c.Actor, document_id: int, filename: str, headers: list[str], rows: list[dict[str, str]]
+) -> tuple[list[tuple[ImportedRow, m.Proposal]], list[RowError]]:
+    """CU-13 : chaque ligne valide devient une proposition (origine « import ») qui cite la liste officielle
+    déposée, à la page de la ligne ; les lignes erronées sont rendues avec leur motif. Rien n'est publié."""
+    c.check_prepare(actor)
+    doc = session.get(m.SourceDocument, document_id)
+    if doc is None:
+        raise c.WorkflowError("not_found", "Document source introuvable : déposer d'abord la liste officielle")
+    context = ImportContext(
+        jurisdictions=frozenset(session.scalars(select(m.Jurisdiction.code))),
+        substances={fold(s.inn_name): s.id for s in session.scalars(select(m.Substance))},
+        registered=_registered_numbers(session),
+    )
+    result = check_rows(normalise_headers(rows, headers), context)
+    created: list[tuple[ImportedRow, m.Proposal]] = []
+    for row in result.accepted:
+        provenance = {f: {"document_id": doc.id, "page": row.page, "zone": f"ligne {row.line}"} for f in row.sourced}
+        created.append((row, create(session, actor, row.payload, provenance, origin="import")))
+    record(
+        session,
+        actor=actor.id,
+        action="import:liste",
+        object_type="source_document",
+        object_id=str(doc.id),
+        before=None,
+        after={
+            "fichier": filename,
+            "lignes": len(result.accepted) + len(result.errors),
+            "propositions": [p.id for _, p in created],
+            "erreurs": [{"ligne": e.line, "colonne": e.column, "motif": e.message} for e in result.errors],
+        },
+        reason=None,
+    )
+    return created, result.errors
 
 
 def start_update(session: Session, actor: c.Actor, authorisation_id: str) -> m.Proposal:

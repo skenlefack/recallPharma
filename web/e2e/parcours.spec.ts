@@ -240,6 +240,48 @@ test("RCP : les rubriques sont extraites du PDF déposé, relues, puis jointes �
   await expect(page.getByLabel("Texte de la rubrique 2")).toHaveCount(0);
 });
 
+test("import : une liste officielle devient des propositions, les lignes erronées sont rapportées", async ({ page }) => {
+  const stamp = Date.now().toString().slice(-6);
+  await login(page, "cpt-06");
+  await page.goto("/validation/documents");
+  await page.getByLabel("Fichier (PDF, image)").setInputFiles({
+    name: `liste-${stamp}.pdf`,
+    mimeType: "application/pdf",
+    buffer: Buffer.from(`%PDF-1.4 liste officielle ${stamp} (SPECIMEN)\n`),
+  });
+  await page.getByLabel("Titre").fill(`Liste des AMM ${stamp} (SPÉCIMEN)`);
+  await page.getByLabel("Date du document").fill("2027-08-20");
+  await page.getByRole("button", { name: "Déposer" }).click();
+  const deposited = page.getByText(/Document n° (\d+) enregistré/);
+  await expect(deposited).toBeVisible();
+  const id = (await deposited.innerText()).match(/n° (\d+)/)![1];
+
+  await page.goto("/validation");
+  await page.getByRole("link", { name: "Importer une liste" }).first().click();
+  await page.getByLabel("Liste officielle déposée (source citée)").selectOption(id);
+  const csv = [
+    "juridiction;numero_amm;denomination;forme_pharmaceutique;substances;titulaire;date_octroi;voies;especes",
+    `PA;PA-V-${stamp}-1;Produit-${stamp}-1;solution injectable;oxytétracycline 100 mg/mL;Alpha (fictif);01/03/2027;IM;bovins`,
+    `PA;PA-V-${stamp}-2;Produit-${stamp}-2;comprimé;aspirine 50 mg/comprimé;Alpha (fictif);2027-03-01;orale;chiens`,
+    `PA;PA-V-${stamp}-3;Produit-${stamp}-3;bolus;albendazole 2,5 g/bolus;Alpha (fictif);2027-03-01;orale;bovins | ovins`,
+  ].join("\r\n");
+  await page.getByLabel("Fichier à importer (CSV ou XLSX)").setInputFiles({
+    name: `liste-${stamp}.csv`,
+    mimeType: "text/csv",
+    buffer: Buffer.from(csv, "utf-8"),
+  });
+  await page.getByRole("button", { name: "Importer" }).click();
+  await expect(page.getByRole("status")).toContainText("2 propositions créées sur 3 lignes ; 1 ligne écartée");
+  const rejected = page.locator("tr", { hasText: "aspirine" });
+  await expect(rejected).toContainText("substances");
+  await expect(rejected.locator("td").first()).toHaveText("3");
+
+  await page.getByRole("link", { name: `PA-V-${stamp}-1` }).click();
+  await expect(page.getByText("proposée").first()).toBeVisible();
+  await expect(page.getByText(/Révision 1 · import/)).toBeVisible();
+  await expect(page.getByLabel("Dénomination", { exact: true })).toHaveValue(`Produit-${stamp}-1`);
+});
+
 test("copilot : tableau du registre, réponse contrôlée, affinage, abstention, signalement", async ({ page }) => {
   // Prérequis : passerelle sur :8001 ; le faux modèle (backend/tests/fake_llm.py) suffit pour ce parcours.
   await login(page, "cpt-03");

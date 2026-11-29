@@ -1003,6 +1003,141 @@
         }
       }
     },
+    "/v1/curation/imports/template": {
+      "get": {
+        "tags": [
+          "validation"
+        ],
+        "summary": "Import Template",
+        "description": "Modèle CSV de liste à importer (séparateur « ; », lisible par Excel) : en-têtes, puis une ligne d'exemple.",
+        "operationId": "import_template_v1_curation_imports_template_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-recallpharma-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Recallpharma-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/curation/imports": {
+      "post": {
+        "tags": [
+          "validation"
+        ],
+        "summary": "Import List",
+        "description": "CU-13, EXF-ING-06 : un fichier CSV ou XLSX tiré d'une liste officielle déposée comme document source.\nLes lignes valides deviennent des propositions ; le rapport cite chaque ligne écartée et son motif.",
+        "operationId": "import_list_v1_curation_imports_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-recallpharma-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Recallpharma-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_list_v1_curation_imports_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/curation/proposals": {
       "get": {
         "tags": [
@@ -5454,6 +5589,25 @@
         ],
         "title": "BlindEntryIn"
       },
+      "Body_import_list_v1_curation_imports_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "document_id": {
+            "type": "integer",
+            "title": "Document Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "document_id"
+        ],
+        "title": "Body_import_list_v1_curation_imports_post"
+      },
       "Body_upload_document_v1_curation_documents_post": {
         "properties": {
           "file": {
@@ -6465,6 +6619,108 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ImportErrorOut": {
+        "properties": {
+          "line": {
+            "type": "integer",
+            "title": "Line"
+          },
+          "column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line",
+          "column",
+          "message"
+        ],
+        "title": "ImportErrorOut"
+      },
+      "ImportReportOut": {
+        "properties": {
+          "document_id": {
+            "type": "integer",
+            "title": "Document Id"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "rows": {
+            "type": "integer",
+            "title": "Rows"
+          },
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/ImportedOut"
+            },
+            "type": "array",
+            "title": "Created"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ImportErrorOut"
+            },
+            "type": "array",
+            "title": "Errors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "filename",
+          "rows",
+          "created",
+          "errors"
+        ],
+        "title": "ImportReportOut"
+      },
+      "ImportedOut": {
+        "properties": {
+          "line": {
+            "type": "integer",
+            "title": "Line"
+          },
+          "proposal_id": {
+            "type": "integer",
+            "title": "Proposal Id"
+          },
+          "ma_number": {
+            "type": "string",
+            "title": "Ma Number"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "issues": {
+            "type": "integer",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line",
+          "proposal_id",
+          "ma_number",
+          "name",
+          "issues"
+        ],
+        "title": "ImportedOut"
       },
       "IssueOut": {
         "properties": {

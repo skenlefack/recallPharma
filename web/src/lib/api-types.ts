@@ -283,6 +283,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/curation/imports/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Import Template
+         * @description Modèle CSV de liste à importer (séparateur « ; », lisible par Excel) : en-têtes, puis une ligne d'exemple.
+         */
+        get: operations["import_template_v1_curation_imports_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/curation/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import List
+         * @description CU-13, EXF-ING-06 : un fichier CSV ou XLSX tiré d'une liste officielle déposée comme document source.
+         *     Les lignes valides deviennent des propositions ; le rapport cite chaque ligne écartée et son motif.
+         */
+        post: operations["import_list_v1_curation_imports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/curation/proposals": {
         parameters: {
             query?: never;
@@ -1292,6 +1333,13 @@ export interface components {
              */
             withdrawal_periods: components["schemas"]["WithdrawalIn"][];
         };
+        /** Body_import_list_v1_curation_imports_post */
+        Body_import_list_v1_curation_imports_post: {
+            /** File */
+            file: string;
+            /** Document Id */
+            document_id: number;
+        };
         /** Body_upload_document_v1_curation_documents_post */
         Body_upload_document_v1_curation_documents_post: {
             /** File */
@@ -1633,6 +1681,41 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** ImportErrorOut */
+        ImportErrorOut: {
+            /** Line */
+            line: number;
+            /** Column */
+            column: string | null;
+            /** Message */
+            message: string;
+        };
+        /** ImportReportOut */
+        ImportReportOut: {
+            /** Document Id */
+            document_id: number;
+            /** Filename */
+            filename: string;
+            /** Rows */
+            rows: number;
+            /** Created */
+            created: components["schemas"]["ImportedOut"][];
+            /** Errors */
+            errors: components["schemas"]["ImportErrorOut"][];
+        };
+        /** ImportedOut */
+        ImportedOut: {
+            /** Line */
+            line: number;
+            /** Proposal Id */
+            proposal_id: number;
+            /** Ma Number */
+            ma_number: string;
+            /** Name */
+            name: string;
+            /** Issues */
+            issues: number;
         };
         /** IssueOut */
         IssueOut: {
@@ -3026,6 +3109,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpcExtractionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_template_v1_curation_imports_template_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_list_v1_curation_imports_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_list_v1_curation_imports_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportReportOut"];
                 };
             };
             /** @description Validation Error */

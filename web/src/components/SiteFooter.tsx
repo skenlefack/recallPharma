@@ -44,6 +44,7 @@ const COLUMNS = [
       { href: "/connexion", label: "Connexion" },
       { href: "/validation", label: "Validation des données" },
       { href: "/validation/documents", label: "Documents sources" },
+      { href: "/validation/import", label: "Importer une liste" },
       { href: "/compte/securite", label: "Sécurité du compte" },
     ],
   },

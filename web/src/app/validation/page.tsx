@@ -33,6 +33,9 @@ export default async function ValidationPage() {
         <Link className="button secondary" href="/validation/documents">
           Documents sources
         </Link>
+        <Link className="button secondary" href="/validation/import">
+          Importer une liste
+        </Link>
       </div>
       {STATES.map((state) => {
         const items = proposals.filter((p) => p.state === state);
