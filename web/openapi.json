@@ -332,6 +332,59 @@
         }
       }
     },
+    "/v1/authorisations/{authorisation_id}/use-check": {
+      "post": {
+        "tags": [
+          "registre"
+        ],
+        "summary": "Use Check",
+        "description": "RG-17 : l'usage demandé (espèce, catégorie de production, denrée) est-il interdit par le RCP ?",
+        "operationId": "use_check_v1_authorisations__authorisation_id__use_check_post",
+        "parameters": [
+          {
+            "name": "authorisation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Authorisation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseCheckRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UseCheckResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/alerts": {
       "get": {
         "tags": [
@@ -8603,6 +8656,70 @@
         ],
         "title": "ToolRows"
       },
+      "UseCheckRequest": {
+        "properties": {
+          "species": {
+            "type": "string",
+            "title": "Species"
+          },
+          "production_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Production Category"
+          },
+          "commodity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commodity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "species"
+        ],
+        "title": "UseCheckRequest"
+      },
+      "UseCheckResponse": {
+        "properties": {
+          "prohibited": {
+            "type": "boolean",
+            "title": "Prohibited"
+          },
+          "banners": {
+            "items": {
+              "$ref": "#/components/schemas/BannerOut"
+            },
+            "type": "array",
+            "title": "Banners"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Categories"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prohibited",
+          "banners",
+          "categories"
+        ],
+        "title": "UseCheckResponse"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -8911,6 +9028,18 @@
             "type": "string",
             "title": "Commodity"
           },
+          "production_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Production Category",
+            "description": "Catégorie de production (RG-17) ; « autre » : hors des catégories interdites"
+          },
           "route": {
             "anyOf": [
               {
@@ -8990,7 +9119,22 @@
             "title": "Timezone"
           },
           "period": {
-            "$ref": "#/components/schemas/WithdrawalOut"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WithdrawalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "banners": {
+            "items": {
+              "$ref": "#/components/schemas/BannerOut"
+            },
+            "type": "array",
+            "title": "Banners",
+            "default": []
           }
         },
         "type": "object",

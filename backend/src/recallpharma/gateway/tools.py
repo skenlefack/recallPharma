@@ -380,12 +380,13 @@ class ToolRunner:
             body["water_temperature_c"] = args["water_temperature_c"]
         data = self._call("POST", f"/authorisations/{ma_id}/withdrawal-end", json=body)
         self.turn.calcs += 1
+        self.turn.add_banners(data.get("banners", []))  # RG-17 : usage interdit
         rid = f"calcul{self.turn.calcs}"
         self.turn.records[rid] = {
             "result": data["message"],
             "earliest": str(data["earliest"] or "aucune date calculée"),
             "formula": str(data["formula"] or "sans calcul"),
-            "period": withdrawal_text(data["period"]),
+            "period": withdrawal_text(data["period"]) if data.get("period") else "aucun délai enregistré",
         }
         return {"enregistrement": rid, **self.turn.records[rid]}
 

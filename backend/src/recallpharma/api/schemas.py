@@ -154,6 +154,9 @@ class ProductSheet(BaseModel):
 class WithdrawalRequest(BaseModel):
     species: str
     commodity: str
+    production_category: str | None = Field(
+        default=None, description="Catégorie de production (RG-17) ; « autre » : hors des catégories interdites"
+    )
     route: str | None = None
     last_administration: datetime = Field(description="Avec fuseau horaire, ex. 2027-09-07T14:30:00+01:00")
     water_temperature_c: Decimal | None = Field(default=None, gt=0)
@@ -165,7 +168,20 @@ class WithdrawalResponse(BaseModel):
     earliest: datetime | None
     formula: str | None
     timezone: str
-    period: WithdrawalOut
+    period: WithdrawalOut | None  # absent si l'usage est interdit sans délai enregistré pour cette denrée
+    banners: list[BannerOut] = []  # RG-17
+
+
+class UseCheckRequest(BaseModel):
+    species: str
+    production_category: str | None = None
+    commodity: str | None = None
+
+
+class UseCheckResponse(BaseModel):
+    prohibited: bool
+    banners: list[BannerOut]
+    categories: list[str]  # catégories de production interdites pour cette espèce, à proposer au choix
 
 
 class BatchCheckRequest(BaseModel):

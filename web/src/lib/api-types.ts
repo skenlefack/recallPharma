@@ -109,6 +109,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/authorisations/{authorisation_id}/use-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use Check
+         * @description RG-17 : l'usage demandé (espèce, catégorie de production, denrée) est-il interdit par le RCP ?
+         */
+        post: operations["use_check_v1_authorisations__authorisation_id__use_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/alerts": {
         parameters: {
             query?: never;
@@ -2354,6 +2374,24 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** UseCheckRequest */
+        UseCheckRequest: {
+            /** Species */
+            species: string;
+            /** Production Category */
+            production_category?: string | null;
+            /** Commodity */
+            commodity?: string | null;
+        };
+        /** UseCheckResponse */
+        UseCheckResponse: {
+            /** Prohibited */
+            prohibited: boolean;
+            /** Banners */
+            banners: components["schemas"]["BannerOut"][];
+            /** Categories */
+            categories: string[];
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -2445,6 +2483,11 @@ export interface components {
             species: string;
             /** Commodity */
             commodity: string;
+            /**
+             * Production Category
+             * @description Catégorie de production (RG-17) ; « autre » : hors des catégories interdites
+             */
+            production_category?: string | null;
             /** Route */
             route?: string | null;
             /**
@@ -2468,7 +2511,12 @@ export interface components {
             formula: string | null;
             /** Timezone */
             timezone: string;
-            period: components["schemas"]["WithdrawalOut"];
+            period: components["schemas"]["WithdrawalOut"] | null;
+            /**
+             * Banners
+             * @default []
+             */
+            banners: components["schemas"]["BannerOut"][];
         };
         /**
          * WithdrawalUnit
@@ -2640,6 +2688,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WithdrawalResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    use_check_v1_authorisations__authorisation_id__use_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                authorisation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UseCheckResponse"];
                 };
             };
             /** @description Validation Error */

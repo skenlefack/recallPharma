@@ -94,6 +94,34 @@ def test_withdrawal_end_and_ambiguity(client: TestClient) -> None:
     assert naive.status_code == 422
 
 
+def test_prohibited_use_rg_17_ct_reg_03(client: TestClient) -> None:
+    body = {"species": "bovins", "last_administration": "2027-09-07T14:30:00+01:00", "route": "IM"}
+    url = "/v1/authorisations/amm-006/withdrawal-end"
+    dairy = "femelles dont le lait est destiné à la consommation"
+    milk = client.post(url, json={**body, "commodity": "lait"}).json()
+    assert milk["outcome"] == "usage interdit" and milk["earliest"] is None
+    assert [(b["rule"], b["level"]) for b in milk["banners"]] == [("RG-17", "rouge")]
+    # Vache laitière abattue : la denrée est la viande, mais l'animal est dans la catégorie interdite.
+    cow = client.post(url, json={**body, "commodity": "viande et abats", "production_category": dairy}).json()
+    assert cow["outcome"] == "usage interdit" and cow["period"]["commodity"] == "viande et abats"
+    steer = client.post(url, json={**body, "commodity": "viande et abats", "production_category": "autre"}).json()
+    assert steer["outcome"] == "calculé" and steer["banners"] == []
+    unknown = client.post(url, json={**body, "commodity": "viande et abats"}).json()
+    assert unknown["outcome"] == "calculé" and [b["level"] for b in unknown["banners"]] == ["orange"]
+
+    check = client.post("/v1/authorisations/amm-006/use-check", json={"species": "bovins"}).json()
+    assert check["categories"] == [dairy] and not check["prohibited"]
+    check = client.post(
+        "/v1/authorisations/amm-006/use-check", json={"species": "bovins", "production_category": dairy}
+    ).json()
+    assert check["prohibited"] and check["banners"][0]["level"] == "rouge"
+    # Interdiction pour tous les animaux producteurs de denrées, sans aucun délai enregistré.
+    all_food = client.post(
+        "/v1/authorisations/amm-014/use-check", json={"species": "porcins", "commodity": "viande et abats"}
+    ).json()
+    assert all_food["prohibited"]
+
+
 def test_batch_check_ct_alr_03(client: TestClient) -> None:
     hit = client.post(
         "/v1/batch-check", params=AS_OF, json={"authorisation_id": "amm-001", "batch_number": "L27-0412"}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { bff, BffError, describe } from "@/lib/bff";
 import type { components } from "@/lib/api-types";
@@ -9,22 +9,48 @@ import type { components } from "@/lib/api-types";
 type Withdrawal = components["schemas"]["WithdrawalOut"];
 type WithdrawalResponse = components["schemas"]["WithdrawalResponse"];
 type BatchCheck = components["schemas"]["BatchCheckResponse"];
+type UseCheck = components["schemas"]["UseCheckResponse"];
 
-/** Fin du délai d'attente (RG-21) : formule affichée ; plusieurs délais possibles → choisir la voie. */
+/** Valeur envoyée pour un animal hors des catégories que le RCP interdit (RG-17). */
+const OTHER_CATEGORY = "autre";
+
+/** Fin du délai d'attente (RG-21) : formule affichée ; plusieurs délais possibles → choisir la voie. Le choix de
+ * l'espèce, de la catégorie de production et de la denrée est vérifié aussitôt contre les interdictions du RCP
+ * (RG-17) : un usage interdit s'annonce en rouge, et aucune date n'est calculée. */
 export function WithdrawalCalculator({ authorisationId, periods }: { authorisationId: string; periods: Withdrawal[] }) {
   const species = [...new Set(periods.map((p) => p.species))];
   const [form, setForm] = useState({
     species: species[0] ?? "",
     commodity: periods[0]?.commodity ?? "",
+    category: "",
     route: "",
     when: "",
     water: "",
   });
   const [result, setResult] = useState<WithdrawalResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [check, setCheck] = useState<UseCheck | null>(null);
   const commodities = [...new Set(periods.filter((p) => p.species === form.species).map((p) => p.commodity))];
   const routes = [...new Set(periods.filter((p) => p.species === form.species && p.route).map((p) => p.route!))];
   const needsWater = periods.some((p) => p.species === form.species && p.commodity === form.commodity && p.unit === "degré-jour");
+
+  useEffect(() => {
+    if (!form.species) return;
+    let live = true;
+    bff<UseCheck>(`/v1/authorisations/${authorisationId}/use-check`, {
+      method: "POST",
+      body: JSON.stringify({
+        species: form.species,
+        production_category: form.category || null,
+        commodity: form.commodity || null,
+      }),
+    })
+      .then((c) => live && setCheck(c))
+      .catch(() => live && setCheck(null)); // la vérification est refaite au calcul
+    return () => {
+      live = false;
+    };
+  }, [authorisationId, form.species, form.category, form.commodity]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -39,6 +65,7 @@ export function WithdrawalCalculator({ authorisationId, periods }: { authorisati
           body: JSON.stringify({
             species: form.species,
             commodity: form.commodity,
+            production_category: form.category || null,
             route: form.route || null,
             last_administration: when.toISOString(),
             water_temperature_c: form.water || null,
@@ -57,12 +84,26 @@ export function WithdrawalCalculator({ authorisationId, periods }: { authorisati
       <div className="grid2">
         <label className="field">
           Espèce
-          <select value={form.species} onChange={(e) => setForm({ ...form, species: e.target.value, commodity: "" })}>
+          <select value={form.species} onChange={(e) => setForm({ ...form, species: e.target.value, commodity: "", category: "" })}>
             {species.map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>
         </label>
+        {check && check.categories.length > 0 && (
+          <label className="field">
+            Catégorie de production
+            <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+              <option value="">non précisée</option>
+              {check.categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+              <option value={OTHER_CATEGORY}>aucune de ces catégories</option>
+            </select>
+          </label>
+        )}
         <label className="field">
           Denrée
           <select value={form.commodity} onChange={(e) => setForm({ ...form, commodity: e.target.value })} required>
@@ -92,6 +133,12 @@ export function WithdrawalCalculator({ authorisationId, periods }: { authorisati
           </label>
         )}
       </div>
+      {check?.banners.map((b) => (
+        <div key={b.text} className={`banner tone-${b.level}`} role={b.level === "rouge" ? "alert" : undefined}>
+          <span className="icon">{b.level === "rouge" ? "⛔" : "⚠"}</span>
+          <div>{b.text}</div>
+        </div>
+      ))}
       <div>
         <button type="submit">Calculer</button>
       </div>

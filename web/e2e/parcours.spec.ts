@@ -76,6 +76,28 @@ test("consultation : recherche tolérante, bandeau rouge, délai d'attente, lot"
   await expect(lot).toContainText("Ne constitue pas une authentification.");
 });
 
+test("fiche : un usage interdit par le RCP s'annonce en rouge, sans date calculée (RG-17)", async ({ page }) => {
+  await page.goto("/amm/amm-006");
+  const calc = card(page, "Calculer la fin du délai d'attente");
+  await calc.getByLabel("Espèce").selectOption("bovins");
+  await calc.getByLabel("Denrée").selectOption("viande et abats");
+  const category = calc.getByLabel("Catégorie de production");
+  await expect(calc.locator(".banner.tone-orange")).toContainText("préciser la catégorie de production");
+
+  await category.selectOption("femelles dont le lait est destiné à la consommation");
+  await expect(calc.getByRole("alert")).toContainText("Usage interdit par le RCP");
+  await calc.getByLabel("Voie").selectOption("IM");
+  await calc.getByLabel("Dernière administration").fill("2027-09-07T14:30");
+  await calc.getByRole("button", { name: "Calculer" }).click();
+  await expect(calc.locator(".banner.tone-rouge").last()).toContainText("Ne pas utiliser chez les femelles");
+  await expect(calc).not.toContainText("Première collecte");
+
+  await category.selectOption("aucune de ces catégories");
+  await expect(calc.getByRole("alert")).toHaveCount(0);
+  await calc.getByRole("button", { name: "Calculer" }).click();
+  await expect(calc).toContainText("Première collecte ou premier abattage possible");
+});
+
 test("connexion : un compte sans rôle de validation ne peut pas préparer, la déconnexion ferme la session", async ({ page }) => {
   await login(page, "cpt-03");
   await expect(page.locator("header .who")).toContainText("Professionnel vérifié (cpt-03)");

@@ -20,7 +20,8 @@ from recallpharma.domain.batch import BatchRecall, check_batch
 from recallpharma.domain.categories import BY_CODE, CATEGORIES, Category
 from recallpharma.domain.evaluation import Assessment, applies_in, assess
 from recallpharma.domain.identifiers import normalise_ma_number
-from recallpharma.domain.withdrawal import compute_withdrawal_end
+from recallpharma.domain.prohibitions import categories_for, check_use, restrictions_from
+from recallpharma.domain.withdrawal import Outcome, compute_withdrawal_end
 
 router = APIRouter(prefix="/v1", tags=["registre"])
 DB = Annotated[Session, Depends(get_session)]
@@ -313,6 +314,7 @@ def withdrawal_end(db: DB, authorisation_id: str, body: s.WithdrawalRequest) -> 
     spc = row.spc_versions[-1] if row.spc_versions else None
     if spc is None:
         raise Problem(404, "no_spc", NO_SPC)
+    banners = check_use(restrictions_from(spc.restrictions), body.species, body.production_category, body.commodity)
     candidates = [
         w
         for w in spc.withdrawal_periods
@@ -320,6 +322,20 @@ def withdrawal_end(db: DB, authorisation_id: str, body: s.WithdrawalRequest) -> 
         and w.commodity == body.commodity
         and (body.route is None or w.route is None or w.route == body.route)
     ]
+    tz = row.jurisdiction.timezone
+    banners_out = [s.BannerOut(rule=b.rule, level=b.level.value, text=b.text) for b in banners]
+    prohibition = next((b for b in banners if b.level.value == "rouge"), None)
+    if prohibition is not None:
+        # RG-17 : l'interdit l'emporte sur tout délai ; aucune date n'est calculée.
+        return s.WithdrawalResponse(
+            outcome=Outcome.PROHIBITED.value,
+            message=prohibition.text,
+            earliest=None,
+            formula=None,
+            timezone=tz,
+            period=_withdrawal_out(candidates[0]) if len(candidates) == 1 else None,
+            banners=banners_out,
+        )
     if not candidates:
         raise Problem(422, "off_label", OFF_LABEL)  # RG-18
     if len(candidates) > 1:
@@ -330,7 +346,6 @@ def withdrawal_end(db: DB, authorisation_id: str, body: s.WithdrawalRequest) -> 
             candidates=[_withdrawal_out(w).model_dump(mode="json") for w in candidates],
         )
     period = candidates[0]
-    tz = row.jurisdiction.timezone
     result = compute_withdrawal_end(mapping.withdrawal(period), body.last_administration, tz, body.water_temperature_c)
     return s.WithdrawalResponse(
         outcome=result.outcome.value,
@@ -339,6 +354,23 @@ def withdrawal_end(db: DB, authorisation_id: str, body: s.WithdrawalRequest) -> 
         formula=result.formula,
         timezone=tz,
         period=_withdrawal_out(period),
+        banners=banners_out,
+    )
+
+
+@router.post("/authorisations/{authorisation_id}/use-check", response_model=s.UseCheckResponse)
+def use_check(db: DB, authorisation_id: str, body: s.UseCheckRequest) -> s.UseCheckResponse:
+    """RG-17 : l'usage demandé (espèce, catégorie de production, denrée) est-il interdit par le RCP ?"""
+    row = _published(db, authorisation_id)
+    spc = row.spc_versions[-1] if row.spc_versions else None
+    if spc is None:
+        raise Problem(404, "no_spc", NO_SPC)
+    restrictions = restrictions_from(spc.restrictions)
+    banners = check_use(restrictions, body.species, body.production_category, body.commodity)
+    return s.UseCheckResponse(
+        prohibited=any(b.level.value == "rouge" for b in banners),
+        banners=[s.BannerOut(rule=b.rule, level=b.level.value, text=b.text) for b in banners],
+        categories=categories_for(restrictions, body.species),
     )
 
 
