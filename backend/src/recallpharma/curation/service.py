@@ -27,7 +27,7 @@ def actor_for(session: Session, account_id: str) -> c.Actor:
     account = session.get(m.Account, account_id)
     if account is None or not account.active:
         raise c.WorkflowError("unknown_account", "Compte inconnu ou désactivé")
-    return c.Actor(account.id, frozenset(account.roles))
+    return c.Actor(account.id, frozenset(account.roles), frozenset(account.jurisdictions))
 
 
 def actor_for_login(session: Session, login: str, roles: frozenset[str]) -> c.Actor:
@@ -48,7 +48,7 @@ def actor_for_login(session: Session, login: str, roles: frozenset[str]) -> c.Ac
             reason="rôles reçus du fournisseur d'identité",
         )
         account.roles = sorted(roles)
-    return c.Actor(account.id, roles)
+    return c.Actor(account.id, roles, frozenset(account.jurisdictions))
 
 
 def _snapshot(p: m.Proposal) -> c.ProposalSnapshot:
@@ -60,6 +60,16 @@ def _locked(session: Session, proposal_id: int) -> m.Proposal:
     if p is None:
         raise c.WorkflowError("not_found", "Proposition inconnue")
     return p
+
+
+def _jurisdiction_of(session: Session, authorisation_id: str | None) -> str | None:
+    row = session.get(m.Authorisation, authorisation_id) if authorisation_id else None
+    return row.jurisdiction_code if row is not None else None
+
+
+def _check_scope(session: Session, actor: c.Actor, p: m.Proposal) -> None:
+    """CT-ADM-01 : la proposition et l'AMM qu'elle met à jour sont dans le périmètre de l'acteur."""
+    c.check_scope(actor, p.payload.get("jurisdiction"), _jurisdiction_of(session, p.authorisation_id))
 
 
 def _step(
@@ -103,6 +113,7 @@ def create(
     c.check_prepare(actor)
     if authorisation_id is not None and session.get(m.Authorisation, authorisation_id) is None:
         raise c.WorkflowError("not_found", "AMM inconnue")
+    c.check_scope(actor, payload.get("jurisdiction"), _jurisdiction_of(session, authorisation_id))
     p = m.Proposal(
         authorisation_id=authorisation_id,
         state=c.ProposalState.PROPOSED.value,
@@ -144,6 +155,7 @@ def import_list(
         jurisdictions=frozenset(session.scalars(select(m.Jurisdiction.code))),
         substances={fold(s.inn_name): s.id for s in session.scalars(select(m.Substance))},
         registered=_registered_numbers(session),
+        scope=actor.jurisdictions,
     )
     result = check_rows(normalise_headers(rows, headers), context)
     created: list[tuple[ImportedRow, m.Proposal]] = []
@@ -188,6 +200,8 @@ def edit(
     p = _locked(session, proposal_id)
     if p.revision != expected_revision:
         raise c.WorkflowError("stale_revision", f"La proposition a changé (révision {p.revision})")
+    _check_scope(session, actor, p)
+    c.check_scope(actor, payload.get("jurisdiction"))
     new_state = c.check_edit(_snapshot(p), actor)
     before_state = p.state
     corrections = [
@@ -208,6 +222,7 @@ def edit(
 
 def submit(session: Session, actor: c.Actor, proposal_id: int) -> m.Proposal:
     p = _locked(session, proposal_id)
+    _check_scope(session, actor, p)
     issues = c.publication_issues(p.payload, p.provenance)
     number = normalise_ma_number(str(p.payload.get("ma_number") or ""))
     duplicate = session.scalar(
@@ -246,6 +261,7 @@ def view_source(session: Session, actor: c.Actor, proposal_id: int, field: str) 
         raise c.WorkflowError("not_found", "Proposition inconnue")
     if actor.has(c.Role.TECH_ADMIN) or not actor.has(*c.CURATOR_ROLES):
         raise c.WorkflowError("forbidden", "Rôle de validation requis")
+    _check_scope(session, actor, p)
     ref = p.provenance.get(field)
     if not ref:
         raise c.WorkflowError("no_source", "Aucune source citée pour ce champ")
@@ -278,6 +294,7 @@ def first_validation(
     session: Session, actor: c.Actor, proposal_id: int, approve: bool, confirmed: list[str], reason: str | None
 ) -> m.Proposal:
     p = _locked(session, proposal_id)
+    _check_scope(session, actor, p)
     viewed = set(
         session.scalars(
             select(m.SourceView.field).where(
@@ -299,6 +316,7 @@ def blind_view(session: Session, actor: c.Actor, proposal_id: int) -> dict[str, 
     p = session.get(m.Proposal, proposal_id)
     if p is None:
         raise c.WorkflowError("not_found", "Proposition inconnue")
+    _check_scope(session, actor, p)
     if p.state != c.ProposalState.SECOND_REVIEW.value:
         raise c.WorkflowError("invalid_state", "Aucune ressaisie attendue à cet état")
     if actor.id in (p.prepared_by, p.first_validator):
@@ -308,6 +326,7 @@ def blind_view(session: Session, actor: c.Actor, proposal_id: int) -> dict[str, 
 
 def blind_entry(session: Session, actor: c.Actor, proposal_id: int, blind: dict[str, Any], today: date) -> m.Proposal:
     p = _locked(session, proposal_id)
+    _check_scope(session, actor, p)
     discrepancies = c.compare_blind_entry(p.payload, blind)
     before = p.state
     new_state = c.check_blind_entry(_snapshot(p), actor, discrepancies)
@@ -339,6 +358,7 @@ def arbitrate(
     today: date,
 ) -> m.Proposal:
     p = _locked(session, proposal_id)
+    _check_scope(session, actor, p)
     before = p.state
     new_state = c.check_arbitration(_snapshot(p), actor, decision, reason)
     p.arbiter, p.arbitration_decision, p.arbitration_reason = actor.id, decision.value, reason

@@ -4,9 +4,18 @@ import { useMemo, useState } from "react";
 
 import { CheckShieldIcon, CloseIcon, KeyIcon, PlusIcon, PowerIcon, SearchIcon, UsersIcon } from "@/components/icons";
 import type { AdminAccount } from "@/lib/admin";
+import type { Jurisdiction } from "@/lib/api";
 import { bff, describe } from "@/lib/bff";
 
-type Props = { initial: AdminAccount[]; roles: string[]; canManage: boolean; selfId: string };
+type Props = {
+  initial: AdminAccount[];
+  roles: string[];
+  jurisdictions: Jurisdiction[];
+  canManage: boolean;
+  selfId: string;
+};
+
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 const initials = (name: string) =>
   name
@@ -17,12 +26,13 @@ const initials = (name: string) =>
     .slice(0, 2)
     .toUpperCase();
 
-export function AccountsManager({ initial, roles, canManage, selfId }: Props) {
+export function AccountsManager({ initial, roles, jurisdictions, canManage, selfId }: Props) {
   const [accounts, setAccounts] = useState(initial);
   const [filter, setFilter] = useState("");
   const [role, setRole] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [draftRoles, setDraftRoles] = useState<string[]>([]);
+  const [draftScope, setDraftScope] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string; secret?: string } | null>(null);
   const [creating, setCreating] = useState(false);
@@ -50,15 +60,28 @@ export function AccountsManager({ initial, roles, canManage, selfId }: Props) {
     }
   }
 
-  const saveRoles = (a: AdminAccount) =>
+  // Rôles (annuaire) et périmètre (RecallPharma) se modifient ensemble ; seul ce qui a changé est envoyé.
+  const save = (a: AdminAccount) =>
     run(
-      () => bff<AdminAccount>(`/v1/admin/accounts/${a.id}/roles`, { method: "PUT", body: JSON.stringify({ roles: draftRoles }) }),
+      async () => {
+        let r = a;
+        if (!sameSet(draftRoles, a.roles))
+          r = await bff<AdminAccount>(`/v1/admin/accounts/${a.id}/roles`, { method: "PUT", body: JSON.stringify({ roles: draftRoles }) });
+        if (!sameSet(draftScope, a.jurisdictions ?? []))
+          r = await bff<AdminAccount>(`/v1/admin/accounts/${a.id}/jurisdictions`, {
+            method: "PUT",
+            body: JSON.stringify({ jurisdictions: draftScope }),
+          });
+        return r;
+      },
       (r) => {
         replace(r);
         setEditing(null);
-        setMessage({ tone: "ok", text: `Rôles de ${r.display_name} mis à jour.` });
+        setMessage({ tone: "ok", text: `Rôles et périmètre de ${r.display_name} mis à jour.` });
       },
     );
+
+  const jurisdictionLabel = (j: Jurisdiction) => <span>{`${j.name} (${j.code})`}</span>;
 
   const toggle = (a: AdminAccount) =>
     run(
@@ -96,6 +119,7 @@ export function AccountsManager({ initial, roles, canManage, selfId }: Props) {
       login: String(form.get("login")),
       display_name: String(form.get("display_name")),
       roles: form.getAll("roles").map(String),
+      jurisdictions: form.getAll("jurisdictions").map(String),
     };
     if (!body.roles.length) {
       setMessage({ tone: "error", text: "Choisir au moins un rôle." });
@@ -172,7 +196,19 @@ export function AccountsManager({ initial, roles, canManage, selfId }: Props) {
               </label>
             ))}
           </fieldset>
-          <p className="small muted">Un mot de passe provisoire est généré et affiché une seule fois après la création.</p>
+          <fieldset className="admin-roles">
+            <legend>Périmètre d&apos;écriture</legend>
+            {jurisdictions.map((j) => (
+              <label key={j.code} className="admin-role-check">
+                <input type="checkbox" name="jurisdictions" value={j.code} />
+                {jurisdictionLabel(j)}
+              </label>
+            ))}
+          </fieldset>
+          <p className="small muted">
+            Juridictions où le compte prépare, valide et publie des alertes ; aucune case cochée : toutes. Un mot de passe
+            provisoire est généré et affiché une seule fois après la création.
+          </p>
           <div className="admin-form-actions">
             <button type="button" className="admin-btn" onClick={() => setCreating(false)}>
               Annuler
@@ -190,6 +226,7 @@ export function AccountsManager({ initial, roles, canManage, selfId }: Props) {
             <tr>
               <th>Compte</th>
               <th>Rôles</th>
+              <th>Périmètre</th>
               <th>État</th>
               {canManage && <th className="right">Actions</th>}
             </tr>
@@ -226,14 +263,6 @@ export function AccountsManager({ initial, roles, canManage, selfId }: Props) {
                           <span>{r}</span>
                         </label>
                       ))}
-                      <div className="admin-form-actions">
-                        <button type="button" className="admin-btn" onClick={() => setEditing(null)}>
-                          Annuler
-                        </button>
-                        <button type="button" className="admin-btn primary" disabled={busy || !draftRoles.length} onClick={() => saveRoles(a)}>
-                          Enregistrer
-                        </button>
-                      </div>
                     </div>
                   ) : (
                     <div className="admin-chips">
@@ -242,6 +271,45 @@ export function AccountsManager({ initial, roles, canManage, selfId }: Props) {
                           {r}
                         </span>
                       ))}
+                    </div>
+                  )}
+                </td>
+                <td>
+                  {editing === a.id ? (
+                    <div className="admin-roles inline">
+                      {jurisdictions.map((j) => (
+                        <label key={j.code} className="admin-role-check">
+                          <input
+                            type="checkbox"
+                            checked={draftScope.includes(j.code)}
+                            onChange={(e) =>
+                              setDraftScope((d) => (e.target.checked ? [...d, j.code] : d.filter((x) => x !== j.code)))
+                            }
+                          />
+                          {jurisdictionLabel(j)}
+                        </label>
+                      ))}
+                      <span className="small muted">Aucune case cochée : toutes.</span>
+                      <div className="admin-form-actions">
+                        <button type="button" className="admin-btn" onClick={() => setEditing(null)}>
+                          Annuler
+                        </button>
+                        <button type="button" className="admin-btn primary" disabled={busy || !draftRoles.length} onClick={() => save(a)}>
+                          Enregistrer
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="admin-chips">
+                      {a.jurisdictions?.length ? (
+                        a.jurisdictions.map((j) => (
+                          <span key={j} className="admin-chip mono">
+                            {j}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="small muted">Toutes</span>
+                      )}
                     </div>
                   )}
                 </td>
@@ -259,12 +327,13 @@ export function AccountsManager({ initial, roles, canManage, selfId }: Props) {
                       <button
                         type="button"
                         className="admin-icon-btn"
-                        title="Modifier les rôles"
-                        aria-label={`Modifier les rôles de ${a.display_name}`}
+                        title="Modifier les rôles et le périmètre"
+                        aria-label={`Modifier les rôles et le périmètre de ${a.display_name}`}
                         disabled={busy}
                         onClick={() => {
                           setEditing(a.id);
                           setDraftRoles(a.roles);
+                          setDraftScope(a.jurisdictions ?? []);
                         }}
                       >
                         <UsersIcon size={16} />

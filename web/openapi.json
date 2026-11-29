@@ -2516,6 +2516,91 @@
         }
       }
     },
+    "/v1/admin/accounts/{account_id}/jurisdictions": {
+      "put": {
+        "tags": [
+          "administration"
+        ],
+        "summary": "Set Jurisdictions",
+        "description": "Périmètre d'écriture (CT-ADM-01), tenu par RecallPharma : l'annuaire ne porte que l'identité et les rôles.",
+        "operationId": "set_jurisdictions_v1_admin_accounts__account_id__jurisdictions_put",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-recallpharma-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Recallpharma-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScopeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/accounts/{account_id}/active": {
       "post": {
         "tags": [
@@ -4917,6 +5002,15 @@
             "type": "array",
             "minItems": 1,
             "title": "Roles"
+          },
+          "jurisdictions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Jurisdictions",
+            "default": []
           }
         },
         "type": "object",
@@ -4947,6 +5041,14 @@
             },
             "type": "array",
             "title": "Roles"
+          },
+          "jurisdictions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Jurisdictions",
+            "default": []
           },
           "active": {
             "type": "boolean",
@@ -6185,6 +6287,14 @@
             "type": "array",
             "title": "Roles"
           },
+          "jurisdictions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Jurisdictions",
+            "default": []
+          },
           "active": {
             "type": "boolean",
             "title": "Active"
@@ -6962,6 +7072,14 @@
             },
             "type": "array",
             "title": "Roles"
+          },
+          "jurisdictions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Jurisdictions",
+            "default": []
           },
           "can_curate": {
             "type": "boolean",
@@ -8062,6 +8180,24 @@
           "roles"
         ],
         "title": "RolesIn"
+      },
+      "ScopeIn": {
+        "properties": {
+          "jurisdictions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Jurisdictions",
+            "description": "Juridictions couvertes ; liste vide = toutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "jurisdictions"
+        ],
+        "title": "ScopeIn"
       },
       "SearchHit": {
         "properties": {

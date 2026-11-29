@@ -47,9 +47,14 @@ MFA_REQUIRED_ROLES = (Role.VALIDATOR, Role.REGULATORY_LEAD, Role.TECH_ADMIN, Rol
 class Actor:
     id: str
     roles: frozenset[str]
+    #: Périmètre d'écriture (CT-ADM-01) : juridictions où l'acteur prépare et valide ; vide = toutes.
+    jurisdictions: frozenset[str] = frozenset()
 
     def has(self, *roles: Role) -> bool:
         return any(r.value in self.roles for r in roles)
+
+    def covers(self, jurisdiction: str) -> bool:
+        return not self.jurisdictions or jurisdiction in self.jurisdictions
 
 
 class WorkflowError(Exception):
@@ -57,6 +62,27 @@ class WorkflowError(Exception):
         super().__init__(message)
         self.code = code
         self.message = message
+
+
+class ScopeError(WorkflowError):
+    """Écriture hors du périmètre de l'acteur : refusée, et le refus est journalisé (CT-ADM-01)."""
+
+    def __init__(self, actor: Actor, jurisdiction: str) -> None:
+        super().__init__(
+            "out_of_scope",
+            f"Écriture refusée : votre périmètre ({', '.join(sorted(actor.jurisdictions))}) ne couvre pas la "
+            f"juridiction {jurisdiction}",
+        )
+        self.actor_id = actor.id
+        self.jurisdiction = jurisdiction
+
+
+def check_scope(actor: Actor, *jurisdictions: str | None) -> None:
+    """Chaque juridiction touchée par l'écriture doit être dans le périmètre ; une juridiction encore inconnue
+    (proposition incomplète) ne l'est pas, la soumission l'exigera."""
+    for j in jurisdictions:
+        if j and not actor.covers(j):
+            raise ScopeError(actor, j)
 
 
 # --- Champs critiques (RG-09) -------------------------------------------------------------------

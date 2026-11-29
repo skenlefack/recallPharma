@@ -569,6 +569,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/accounts/{account_id}/jurisdictions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Jurisdictions
+         * @description Périmètre d'écriture (CT-ADM-01), tenu par RecallPharma : l'annuaire ne porte que l'identité et les rôles.
+         */
+        put: operations["set_jurisdictions_v1_admin_accounts__account_id__jurisdictions_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/accounts/{account_id}/active": {
         parameters: {
             query?: never;
@@ -1098,6 +1118,11 @@ export interface components {
             display_name: string;
             /** Roles */
             roles: string[];
+            /**
+             * Jurisdictions
+             * @default []
+             */
+            jurisdictions: string[];
         };
         /** AccountOut */
         AccountOut: {
@@ -1109,6 +1134,11 @@ export interface components {
             display_name: string;
             /** Roles */
             roles: string[];
+            /**
+             * Jurisdictions
+             * @default []
+             */
+            jurisdictions: string[];
             /** Active */
             active: boolean;
             /**
@@ -1531,6 +1561,11 @@ export interface components {
             display_name: string;
             /** Roles */
             roles: string[];
+            /**
+             * Jurisdictions
+             * @default []
+             */
+            jurisdictions: string[];
             /** Active */
             active: boolean;
             /**
@@ -1792,6 +1827,11 @@ export interface components {
             display_name: string;
             /** Roles */
             roles: string[];
+            /**
+             * Jurisdictions
+             * @default []
+             */
+            jurisdictions: string[];
             /** Can Curate */
             can_curate: boolean;
             /**
@@ -2167,6 +2207,14 @@ export interface components {
         RolesIn: {
             /** Roles */
             roles: string[];
+        };
+        /** ScopeIn */
+        ScopeIn: {
+            /**
+             * Jurisdictions
+             * @description Juridictions couvertes ; liste vide = toutes
+             */
+            jurisdictions: string[];
         };
         /** SearchHit */
         SearchHit: {
@@ -3800,6 +3848,44 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RolesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_jurisdictions_v1_admin_accounts__account_id__jurisdictions_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeIn"];
             };
         };
         responses: {

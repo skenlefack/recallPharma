@@ -146,6 +146,7 @@ class AccountOut(BaseModel):
     login: str
     display_name: str
     roles: list[str]
+    jurisdictions: list[str] = []  # périmètre d'écriture (CT-ADM-01) ; vide = toutes les juridictions
     active: bool
     mfa_enabled: bool = False
 
@@ -154,10 +155,15 @@ class AccountIn(BaseModel):
     login: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=200)
     display_name: str = Field(min_length=2, max_length=120)
     roles: list[str] = Field(min_length=1)
+    jurisdictions: list[str] = Field([], max_length=20)
 
 
 class RolesIn(BaseModel):
     roles: list[str] = Field(min_length=1)
+
+
+class ScopeIn(BaseModel):
+    jurisdictions: list[str] = Field(max_length=20, description="Juridictions couvertes ; liste vide = toutes")
 
 
 class ActiveIn(BaseModel):
@@ -178,6 +184,7 @@ def _account_out(a: m.Account, mfa: set[str] | None = None) -> AccountOut:
         login=a.login,
         display_name=a.display_name,
         roles=sorted(a.roles),
+        jurisdictions=sorted(a.jurisdictions),
         active=a.active,
         mfa_enabled=a.id in (mfa or set()),
     )
@@ -192,6 +199,13 @@ def _check_roles(roles: list[str]) -> list[str]:
     if unknown:
         raise Problem(422, "validation", f"Rôle inconnu : {', '.join(unknown)}")
     return sorted(set(roles))
+
+
+def _check_jurisdictions(db: DB, codes: list[str]) -> list[str]:
+    unknown = sorted(set(codes) - set(db.scalars(select(m.Jurisdiction.code))))
+    if unknown:
+        raise Problem(422, "validation", f"Juridiction inconnue : {', '.join(unknown)}")
+    return sorted(set(codes))
 
 
 def _account(db: DB, account_id: str) -> m.Account:
@@ -228,9 +242,14 @@ def create_account(db: DB, actor: ActorDep, directory: DirectoryDep, body: Accou
     if db.scalar(select(m.Account).where(m.Account.login == login)) is not None:
         raise Problem(409, "exists", "Un compte existe déjà avec cette adresse")
     roles = _check_roles(body.roles)
+    scope = _check_jurisdictions(db, body.jurisdictions)
     numbers = [int(i.split("-")[1]) for i in db.scalars(select(m.Account.id)) if i.startswith("cpt-")]
     account = m.Account(
-        id=f"cpt-{max(numbers, default=0) + 1:02d}", login=login, display_name=body.display_name, roles=roles
+        id=f"cpt-{max(numbers, default=0) + 1:02d}",
+        login=login,
+        display_name=body.display_name,
+        roles=roles,
+        jurisdictions=scope,
     )
     password = temporary_password()
     _directory(directory.create_user, login, body.display_name, roles, password)
@@ -242,7 +261,7 @@ def create_account(db: DB, actor: ActorDep, directory: DirectoryDep, body: Accou
         action="account.created",
         object_type="account",
         object_id=account.id,
-        after={"login": login, "roles": roles},
+        after={"login": login, "roles": roles, "jurisdictions": scope},
     )
     return CreatedAccount(**_account_out(account).model_dump(), temporary_password=password)
 
@@ -266,6 +285,25 @@ def set_roles(db: DB, actor: ActorDep, directory: DirectoryDep, account_id: str,
     )
     account.roles = roles
     return _account_out(account)
+
+
+@router.put("/accounts/{account_id}/jurisdictions", response_model=AccountOut)
+def set_jurisdictions(db: DB, actor: ActorDep, account_id: str, body: ScopeIn) -> AccountOut:
+    """Périmètre d'écriture (CT-ADM-01), tenu par RecallPharma : l'annuaire ne porte que l'identité et les rôles."""
+    _require(actor, ACCOUNT_MANAGERS)
+    account = _account(db, account_id)
+    scope = _check_jurisdictions(db, body.jurisdictions)
+    record(
+        db,
+        actor=actor.id,
+        action="account.scope_changed",
+        object_type="account",
+        object_id=account.id,
+        before={"jurisdictions": sorted(account.jurisdictions)},
+        after={"jurisdictions": scope},
+    )
+    account.jurisdictions = scope
+    return _account_out(account, _mfa_enabled(db))
 
 
 @router.post("/accounts/{account_id}/active", response_model=AccountOut)
@@ -424,6 +462,7 @@ def create_alert(db: DB, actor: ActorDep, body: AlertIn) -> AlertRow:
     known = set(db.scalars(select(m.Jurisdiction.code)))
     if not set(body.jurisdictions) <= known:
         raise Problem(422, "validation", "Juridiction inconnue")
+    c.check_scope(actor, *body.jurisdictions)
     for ma in body.authorisation_ids:
         if db.get(m.Authorisation, ma) is None:
             raise Problem(422, "validation", f"AMM inconnue : {ma}")
@@ -460,6 +499,7 @@ def close_alert(db: DB, actor: ActorDep, alert_id: str, body: CloseIn) -> AlertR
         raise Problem(404, "not_found", "Alerte inconnue")
     if alert.closed_at is not None:
         raise Problem(409, "closed", "Alerte déjà close")
+    c.check_scope(actor, *alert.jurisdictions)
     alert.closed_at = body.closed_at or today()
     record(
         db,

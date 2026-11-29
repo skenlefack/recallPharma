@@ -16,7 +16,10 @@ export default async function ValidationPage() {
     <>
       <PageBanner eyebrow="Back-office" title="Validation des données">
         Circuit A → B → C : préparation, validation champ par champ, ressaisie à l&apos;aveugle. Connecté :{" "}
-        {me.display_name} ({me.roles.join(", ")}).
+        {me.display_name} ({me.roles.join(", ")}).{" "}
+        {me.jurisdictions?.length
+          ? `Périmètre d'écriture : ${me.jurisdictions.join(", ")} ; les autres juridictions sont en lecture seule.`
+          : "Périmètre d'écriture : toutes les juridictions."}
       </PageBanner>
       {!me.can_curate && (
         <div className="banner tone-orange" role="status">

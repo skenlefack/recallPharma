@@ -7,9 +7,12 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from recallpharma.domain.curation import WorkflowError
+from recallpharma.db.audit import record
+from recallpharma.db.session import session_factory
+from recallpharma.domain.curation import ScopeError, WorkflowError
 
 PROBLEM = "application/problem+json"
 
@@ -21,6 +24,7 @@ WORKFLOW_STATUS = {
     "not_preparer": 403,
     "same_person": 403,
     "arbiter_involved": 403,
+    "out_of_scope": 403,
     "invalid_state": 409,
     "stale_revision": 409,
 }
@@ -43,6 +47,20 @@ def _response(status: int, code: str, title: str, detail: str | None, instance: 
     return JSONResponse(body, status_code=status, media_type=PROBLEM)
 
 
+def _record_refusal(exc: ScopeError, method: str, path: str) -> None:
+    """La transaction de la requête est annulée : le refus s'écrit au journal dans la sienne (CT-ADM-01)."""
+    with session_factory()() as session, session.begin():
+        record(
+            session,
+            actor=exc.actor_id,
+            action="refus:hors_perimetre",
+            object_type="juridiction",
+            object_id=exc.jurisdiction,
+            after={"requete": f"{method} {path}"},
+            reason=exc.message,
+        )
+
+
 def install(app: FastAPI) -> None:
     @app.exception_handler(Problem)
     async def _problem(request: Request, exc: Problem) -> JSONResponse:
@@ -50,6 +68,8 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(WorkflowError)
     async def _workflow(request: Request, exc: WorkflowError) -> JSONResponse:
+        if isinstance(exc, ScopeError):
+            await run_in_threadpool(_record_refusal, exc, request.method, request.url.path)
         return _response(WORKFLOW_STATUS.get(exc.code, 422), exc.code, exc.message, None, request.url.path)
 
     @app.exception_handler(StarletteHTTPException)

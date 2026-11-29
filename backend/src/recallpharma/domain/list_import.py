@@ -91,6 +91,7 @@ class ImportContext:
     jurisdictions: frozenset[str]
     substances: Mapping[str, str]  # nom (DCI) replié → identifiant de la substance
     registered: frozenset[tuple[str, str]]  # (juridiction, numéro normalisé) déjà au registre ou en cours
+    scope: frozenset[str] = frozenset()  # périmètre de l'importateur (CT-ADM-01) ; vide = toutes
 
 
 @dataclass(slots=True)
@@ -177,6 +178,8 @@ def _row(line: int, row: Mapping[str, str], ctx: ImportContext, seen: set[tuple[
     jurisdiction = need("juridiction").upper()
     if jurisdiction not in ctx.jurisdictions:
         raise _Bad("juridiction", f"juridiction inconnue « {jurisdiction} »")
+    if ctx.scope and jurisdiction not in ctx.scope:
+        raise _Bad("juridiction", f"juridiction {jurisdiction} hors de votre périmètre (CT-ADM-01)")
     number = need("numero_amm")
     key = (jurisdiction, normalise_ma_number(number))
     if key in ctx.registered:

@@ -77,6 +77,7 @@ class MeOut(BaseModel):
     id: str
     display_name: str
     roles: list[str]
+    jurisdictions: list[str] = []  # périmètre d'écriture ; vide = toutes les juridictions
     can_curate: bool
     mfa_enabled: bool = False
     mfa_required: bool = False
@@ -90,6 +91,7 @@ def me(db: DB, actor: ActorDep) -> MeOut:
         id=actor.id,
         display_name=account.display_name,
         roles=sorted(actor.roles),
+        jurisdictions=sorted(actor.jurisdictions),
         can_curate=actor.has(*c.CURATOR_ROLES) and not actor.has(c.Role.TECH_ADMIN),
         mfa_enabled=mfa_enabled(db, actor.id),
         mfa_required=mfa_required(actor),

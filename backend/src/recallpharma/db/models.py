@@ -327,6 +327,8 @@ class Account(Base):
     login: Mapped[str] = mapped_column(Text, unique=True)
     display_name: Mapped[str] = mapped_column(Text)
     roles: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    #: Périmètre d'écriture (CT-ADM-01) : juridictions où le compte prépare et valide ; vide = toutes.
+    jurisdictions: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     active: Mapped[bool] = mapped_column(Boolean, server_default="true")
 
 

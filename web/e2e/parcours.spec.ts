@@ -324,6 +324,26 @@ test("administration : tableau de bord pour l'administrateur, accès refusé au 
   await expect(page.getByRole("heading", { name: "Administration réservée" })).toBeVisible();
 });
 
+test("comptes : le périmètre d'écriture se limite à une juridiction, puis revient à toutes (CT-ADM-01)", async ({ page }) => {
+  test.setTimeout(90_000);
+  await login(page, "cpt-09");
+  await page.goto("/admin/comptes");
+  const row = page.locator("tr", { hasText: "cpt-08" });
+  const scope = row.locator("td").nth(2);
+  await expect(scope).toHaveText("Toutes");
+
+  await row.getByRole("button", { name: /Modifier les rôles et le périmètre/ }).click();
+  await scope.getByText(/\(PA\)/).click(); // pastille : la case elle-même est masquée
+  await scope.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByRole("status")).toContainText("Rôles et périmètre de");
+  await expect(scope).toHaveText("PA");
+
+  await row.getByRole("button", { name: /Modifier les rôles et le périmètre/ }).click();
+  await scope.getByText(/\(PA\)/).click();
+  await scope.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(scope).toHaveText("Toutes");
+});
+
 /** Code TOTP (RFC 6238, SHA-1, 6 chiffres, 30 s) calculé comme une application d'authentification. */
 function totp(secret: string, at = Date.now()): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";

@@ -282,3 +282,12 @@ def test_reverification_thresholds_ct_val_05(age: int, level: EvidenceLevel, men
     as_of = verified + timedelta(days=age)
     assert compute_evidence(ma, PA, as_of).level is level
     assert verification_mentions(ma, PA, as_of) == mentions
+
+
+def test_write_scope_ct_adm_01() -> None:
+    scoped = c.Actor("a", frozenset({"Validateur"}), frozenset({"PA"}))
+    c.check_scope(scoped, "PA", None)  # juridiction encore inconnue : la soumission l'exigera
+    c.check_scope(A, "PB")  # périmètre vide : toutes les juridictions
+    with pytest.raises(c.ScopeError) as e:
+        c.check_scope(scoped, "PA", "PB")
+    assert e.value.code == "out_of_scope" and e.value.jurisdiction == "PB" and e.value.actor_id == "a"

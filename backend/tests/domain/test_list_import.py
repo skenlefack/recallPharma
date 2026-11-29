@@ -110,3 +110,11 @@ def test_strengths_as_written_in_lists() -> None:
     assert (parse_strength("2,5 g/kg").unit, parse_strength("2,5 g/kg").basis) == ("g", "par kg")
     assert parse_strength("10 % m/v").basis == "par mL"
     assert parse_strength("environ 5").is_ambiguous
+
+
+def test_rows_outside_the_importer_scope_are_set_aside_ct_adm_01() -> None:
+    scoped = ImportContext(CTX.jurisdictions, CTX.substances, CTX.registered, scope=frozenset({"PA"}))
+    result = check_rows([row(), row(juridiction="PB", numero_amm="PB-V-2027-0101")], scoped)
+    assert [r.line for r in result.accepted] == [2]
+    assert [(e.line, e.column) for e in result.errors] == [(3, "juridiction")]
+    assert "hors de votre périmètre" in result.errors[0].message

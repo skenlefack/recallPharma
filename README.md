@@ -15,7 +15,7 @@ Chaque réponse est accompagnée de sa preuve. Le dossier de conception unifié 
 | Moteur de règles (`backend/src/recallpharma/domain`) | Statut calculé de l'AMM, échéance calculée, niveau de preuve A–D, mentions de revérification, bandeaux, délais d'attente, interdictions d'usage par espèce et catégorie de production, teneurs, vérification de lot ; fonctions pures, sans horloge ni base | RG-03 à RG-08, RG-11, RG-13 à RG-17, RG-19 à RG-22, RG-31 |
 | Base (`backend/migrations`) | PostgreSQL 17 : schémas `reg` et `integration`, recherche sans accents et tolérante aux fautes (pg_trgm, unaccent), événements et audit en ajout seul, journal d'audit chaîné SHA-256 | RG-01, RG-08, RG-15, RG-33 |
 | API (`backend/src/recallpharma/api`) | `/v1/search`, `/v1/authorisations/{id}` (fiche, `as_of` et `known_at`), `/v1/authorisations/{id}/withdrawal-end`, `/v1/authorisations/{id}/use-check`, `/v1/alerts`, `/v1/batch-check`, erreurs RFC 9457 | RG-05, RG-06, RG-16 à RG-18, RG-21, RG-22 |
-| Circuit de validation (`domain/curation.py`, `curation/`, `/v1/curation/*`) | Dépôt de documents sources (SHA-256, doublon refusé, versions chaînées) ; import d'une liste officielle en CSV ou XLSX (une proposition par ligne, rapport des lignes écartées) ; proposition → première validation champ par champ (page source affichée obligatoire) → ressaisie à l'aveugle → publication atomique, ou litige → arbitrage motivé ; toute modification après signature remet la revue à zéro ; historique et audit en ajout seul | RG-01, RG-07, RG-09 à RG-12, RG-32, RG-33 |
+| Circuit de validation (`domain/curation.py`, `curation/`, `/v1/curation/*`) | Dépôt de documents sources (SHA-256, doublon refusé, versions chaînées) ; import d'une liste officielle en CSV ou XLSX (une proposition par ligne, rapport des lignes écartées) ; proposition → première validation champ par champ (page source affichée obligatoire) → ressaisie à l'aveugle → publication atomique, ou litige → arbitrage motivé ; toute modification après signature remet la revue à zéro ; historique et audit en ajout seul | RG-01, RG-07, RG-09 à RG-12, RG-32, RG-33, CT-ADM-01 |
 | Interface web (`web/`) | Next.js, qui sert aussi de BFF : recherche, fiche en cinq vues avec calcul du délai d'attente et vérification de lot, alertes ; back-office de validation (documents, saisie, première validation, ressaisie à l'aveugle, arbitrage) ; parcours Playwright de bout en bout | Toutes celles ci-dessus, à l'écran |
 | Comptes et rôles (`keycloak/`, `api/auth.py`, `web/src/lib/oidc.ts`) | Keycloak 26 : royaume `recallpharma` (13 rôles, 15 comptes fictifs) ; la page de connexion est celle du site : le BFF transmet identifiant et mot de passe à Keycloak côté serveur (flux « mot de passe », secret client) et garde les jetons dans un cookie chiffré (AES-GCM), renouvelés par le middleware ; l'API vérifie chaque jeton (signature, émetteur, audience, expiration) et applique les rôles du jeton, recopiés et audités dans le compte ; double authentification TOTP gérée par l'application | RG-32, RG-33 |
 | Copilot (`domain/copilot.py`, `domain/selection.py`, `gateway/`, `api/copilot*.py`, `web/…/copilote`) | Passerelle d'IA séparée, sans accès à la base : le modèle open source choisit les outils, puis rédige des phrases de liaison faites de références `[[enregistrement:champ]]` ; la passerelle insère les valeurs, compose les bandeaux et le tableau, puis contrôle la réponse (aucun chiffre ni terme réservé hors référence), avec repli sur le tableau seul en cas d'échec. Les outils sont des points d'accès de lecture servis à un jeton délégué de 5 minutes, refusé partout ailleurs. Flux d'événements (le tableau arrive avant le texte), quotas, journal reconstituable, masquage, signalement d'erreur, effacement | RG-15, RG-16, RG-23 à RG-27 |
@@ -102,7 +102,7 @@ On se connecte sur la page `/connexion` du site ; Keycloak reste l'annuaire (com
 ## Contrôles
 
 ```sh
-uv run pytest            # 243 tests ; ceux de l'API créent une base recallpharma_test par module
+uv run pytest            # 247 tests ; ceux de l'API créent une base recallpharma_test par module
 uv run ruff check . && uv run ruff format --check .
 uv run mypy              # typage strict
 uv run lint-imports      # le domaine ne dépend ni de FastAPI, ni de SQLAlchemy, ni de Pydantic
@@ -115,6 +115,7 @@ uv run lint-imports      # le domaine ne dépend ni de FastAPI, ni de SQLAlchemy
 - **Rappel de lot clos** : il continue de viser ses lots. La réponse reste « lot visé par un rappel publié » (RG-22).
 - **Niveau A** : il exige aussi deux validations (RG-14). Une seule validation plafonne la donnée au niveau B.
 - **Bitemporalité** : elle porte sur les événements réglementaires (`recorded_at`). Pour les autres champs, l'historique est assuré par les propositions archivées, les versions successives du RCP et le journal d'audit (avant et après). Le versionnement des colonnes de l'AMM, au sens de `as_of` et `known_at`, reste à faire.
+- **Périmètre par juridiction (CT-ADM-01)** : il couvre les écritures ; la lecture reste entière, et la file de validation montre toutes les propositions. Un validateur limité à PA ne valide donc pas une fiche PB, même en deuxième ou troisième position.
 - **Arbitrage (RG-11)** : tout responsable réglementaire ou responsable produit peut arbitrer, à condition de n'être ni A, ni B, ni C.
 - **Mise à jour d'une AMM publiée** : les sources doivent être citées à nouveau, et B doit réafficher chaque page.
 - **Accès au texte des RCP (Q-03)** : le texte des rubriques et la recherche de passages sont ouverts comme la fiche. Le D3 propose de réserver posologie, indications et contre-indications aux professionnels vérifiés ; le filtrage par rôle s'ajoutera dès que la décision Q-03 sera prise.
@@ -126,11 +127,13 @@ Espace `/admin` (lien « Admin » du menu), ouvert aux administrateurs fonctionn
 | Page | Contenu |
 |---|---|
 | Tableau de bord | Indicateurs (AMM, propositions, alertes, comptes, Copilot, audit), répartitions par statut, juridiction et rôle, dernières écritures |
-| Comptes et rôles | Création (mot de passe provisoire affiché une fois), rôles, désactivation (sessions fermées), réinitialisation du mot de passe ; réservé aux administrateurs |
+| Comptes et rôles | Création (mot de passe provisoire affiché une fois), rôles, périmètre d'écriture par juridiction, désactivation (sessions fermées), réinitialisation du mot de passe ; réservé aux administrateurs |
 | AMM | Toutes les AMM, publiées ou dans le circuit, avec filtres |
 | Alertes | Publication et clôture motivée ; administrateur fonctionnel et évaluateur de pharmacovigilance |
 | Copilot | Retours des utilisateurs (utile, erreur signalée) avec la question et le modèle |
 | Journal d'audit | Écritures paginées et filtrées, intégrité de la chaîne |
+
+**Périmètre d'écriture (CT-ADM-01).** Un compte peut être limité à une ou plusieurs juridictions (`PUT /v1/admin/accounts/{id}/jurisdictions`, liste vide = toutes). Hors de son périmètre, il lit tout mais n'écrit rien : création, modification, soumission, consultation des sources et validations d'une proposition, mise à jour d'une AMM, publication et clôture d'une alerte sont refusées par l'API (403 `out_of_scope`) ; à l'import, les lignes d'une autre juridiction sont écartées. Chaque refus est écrit au journal (`refus:hors_perimetre`, avec la requête) dans sa propre transaction, puisque celle de la requête est annulée. Le périmètre est tenu par RecallPharma, pas par Keycloak, qui ne porte que l'identité et les rôles.
 
 Les comptes vivent dans Keycloak : l'API les pilote par le compte de service `recallpharma-admin` (`RECALLPHARMA_KEYCLOAK_ADMIN_*`). Les données Keycloak sont gardées dans le volume `keycloak-data` ; pour réimporter le royaume après une modification, supprimer ce volume (`docker compose rm -sf keycloak && docker volume rm recallpharma_keycloak-data`).
 
@@ -279,4 +282,4 @@ Ce que montre ce passage :
 2. Vrais RCP : charger les premiers RCP réels dès la convention signée, puis refaire la mesure de la recherche sur ces textes plus longs. Reconnaissance de caractères pour les PDF scannés.
 3. Réentraînement avec les nouveaux outils : les scénarios `rcp`, `rcp-registre` et `comparaison` sont dans le jeu `copilot-donnees-2026.11-2`.
 
-Fait depuis : import des listes officielles en CSV ou XLSX (voir « Circuit de validation ») ; alerte rouge pour un usage interdit par le RCP chez l'espèce ou la catégorie de production choisie sur la fiche (RG-17) ; extraction des rubriques depuis les PDF déposés (voir « Texte des RCP ») et affichage du document source, ouvert à la page citée, à côté du tableau de la première validation (`GET /v1/curation/documents/{id}/file`, réservé aux rôles du circuit).
+Fait depuis : validateur limité à une juridiction, refus d'écriture journalisé (voir « Administration ») ; import des listes officielles en CSV ou XLSX (voir « Circuit de validation ») ; alerte rouge pour un usage interdit par le RCP chez l'espèce ou la catégorie de production choisie sur la fiche (RG-17) ; extraction des rubriques depuis les PDF déposés (voir « Texte des RCP ») et affichage du document source, ouvert à la page citée, à côté du tableau de la première validation (`GET /v1/curation/documents/{id}/file`, réservé aux rôles du circuit).
