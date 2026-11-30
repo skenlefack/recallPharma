@@ -1,4 +1,4 @@
-"""Administration : tableau de bord, comptes et rôles, alertes, AMM, signalements du Copilot, journal d'audit.
+"""Administration : tableau de bord, comptes et rôles, alertes, AMM, paramètres, signalements du Copilot, journal.
 
 Accès : administrateurs fonctionnel et technique, auditeur (lecture seule) ; l'évaluateur de pharmacovigilance gère
 les alertes. Chaque écriture est tracée dans le journal chaîné (RG-33).
@@ -17,10 +17,13 @@ from recallpharma.admin.directory import Directory, DirectoryError, get_director
 from recallpharma.api.auth import ROLE_SLUGS
 from recallpharma.api.curation import DB, ActorDep, today
 from recallpharma.api.problems import Problem
-from recallpharma.api.registry import _assess
+from recallpharma.api.registry import _assess, parameters
 from recallpharma.db import models as m
 from recallpharma.db.audit import record, verify_chain
+from recallpharma.db.parameters import approved_changes
 from recallpharma.domain import curation as c
+from recallpharma.domain import parameters as prm
+from recallpharma.domain.parameters import ChangeState
 
 router = APIRouter(prefix="/v1/admin", tags=["administration"])
 
@@ -71,8 +74,9 @@ def overview(db: DB, actor: ActorDep) -> Overview:
     day = today()
     published = list(db.scalars(select(m.Authorisation).where(m.Authorisation.publication_state == "publiée")))
     statuses: dict[str, int] = {}
+    params = parameters(db, day)
     for row in published:
-        status = _assess(row, day).status
+        status = _assess(row, day, params=params).status
         statuses[status] = statuses.get(status, 0) + 1
     accounts: dict[str, int] = {}
     for a in db.scalars(select(m.Account).where(m.Account.active)):
@@ -85,6 +89,8 @@ def overview(db: DB, actor: ActorDep) -> Overview:
         permissions.append("comptes")
     if actor.roles & ALERT_MANAGERS:
         permissions.append("alertes")
+    if FUNCTIONAL in actor.roles:
+        permissions.append("parametres")
     return Overview(
         authorisations=_counts(
             db.execute(
@@ -387,6 +393,7 @@ def list_authorisations(
             | func.lower(m.Authorisation.holder).like(like)
         )
     day = today()
+    params = parameters(db, day)
     return [
         AuthorisationRow(
             id=a.id,
@@ -395,7 +402,7 @@ def list_authorisations(
             product=f"{a.product.name} — {a.product.designation}",
             holder=a.holder,
             publication_state=a.publication_state,
-            status=_assess(a, day).status if a.publication_state == "publiée" else None,
+            status=_assess(a, day, params=params).status if a.publication_state == "publiée" else None,
             last_verified_at=a.last_verified_at,
             dispute_open=a.dispute_open,
         )
@@ -511,6 +518,147 @@ def close_alert(db: DB, actor: ActorDep, alert_id: str, body: CloseIn) -> AlertR
         reason=body.reason,
     )
     return _alert_row(alert)
+
+
+# --- Paramètres (EXF-ADM-04, CU-37) -------------------------------------------------------------------
+
+
+class ParameterChangeOut(BaseModel):
+    id: int
+    key: str
+    jurisdiction: str | None
+    value: int | str
+    effective_from: date
+    reason: str
+    state: str
+    proposed_by: str
+    proposed_at: datetime
+    decided_by: str | None
+    decided_at: datetime | None
+    decision_reason: str | None
+
+
+class ParameterValueOut(BaseModel):
+    jurisdiction: str | None  # None : paramètre commun à toutes les juridictions
+    value: int | str  # en vigueur à la date demandée
+    is_default: bool
+
+
+class ParameterOut(BaseModel):
+    key: str
+    label: str
+    rule: str
+    kind: str
+    default: int | str
+    per_jurisdiction: bool
+    minimum: int | None
+    maximum: int | None
+    values: list[ParameterValueOut]
+
+
+class ParametersOut(BaseModel):
+    as_of: date
+    parameters: list[ParameterOut]
+    changes: list[ParameterChangeOut]  # toutes les versions, la plus récente d'abord
+
+
+class ParameterChangeIn(BaseModel):
+    key: str
+    jurisdiction: str | None = None
+    value: int | str
+    effective_from: date
+    reason: str = Field(min_length=5, max_length=500)
+
+
+class DecisionIn(BaseModel):
+    approve: bool
+    reason: str | None = Field(None, max_length=500)
+
+
+def _change_out(ch: m.ParameterChange) -> ParameterChangeOut:
+    return ParameterChangeOut.model_validate(ch, from_attributes=True)
+
+
+@router.get("/parameters", response_model=ParametersOut)
+def list_parameters(db: DB, actor: ActorDep, as_of: date | None = None) -> ParametersOut:
+    _require(actor, READERS)
+    day = as_of or today()
+    changes = approved_changes(db)
+    codes = list(db.scalars(select(m.Jurisdiction.code).order_by(m.Jurisdiction.code)))
+    out = []
+    for d in prm.PARAMETERS:
+        scopes: list[str | None] = list(codes) if d.per_jurisdiction else [None]
+        values = []
+        for j in scopes:
+            v = prm.value_at(changes, d.key, j, day)
+            values.append(ParameterValueOut(jurisdiction=j, value=v, is_default=v == d.default))
+        out.append(
+            ParameterOut(
+                key=d.key,
+                label=d.label,
+                rule=d.rule,
+                kind=d.kind,
+                default=d.default,
+                per_jurisdiction=d.per_jurisdiction,
+                minimum=d.minimum or None,
+                maximum=d.maximum or None,
+                values=values,
+            )
+        )
+    history = db.scalars(select(m.ParameterChange).order_by(m.ParameterChange.id.desc()).limit(200))
+    return ParametersOut(as_of=day, parameters=out, changes=[_change_out(ch) for ch in history])
+
+
+@router.post("/parameters/changes", response_model=ParameterChangeOut, status_code=201)
+def propose_change(db: DB, actor: ActorDep, body: ParameterChangeIn) -> ParameterChangeOut:
+    """Nouvelle version d'un paramètre, sans effet avant l'approbation d'un second administrateur fonctionnel."""
+    if body.jurisdiction is not None and db.get(m.Jurisdiction, body.jurisdiction) is None:
+        raise Problem(422, "validation", "Juridiction inconnue")
+    value = prm.check_proposal(actor, body.key, body.jurisdiction, body.value, body.effective_from, today())
+    ch = m.ParameterChange(
+        key=body.key,
+        jurisdiction=body.jurisdiction,
+        value=value,
+        effective_from=body.effective_from,
+        reason=body.reason,
+        state=ChangeState.PENDING.value,
+        proposed_by=actor.id,
+    )
+    db.add(ch)
+    db.flush()
+    record(
+        db,
+        actor=actor.id,
+        action="parameter.proposed",
+        object_type="parameter",
+        object_id=f"{ch.key}@{ch.jurisdiction or '*'}#{ch.id}",
+        after={"value": value, "effective_from": ch.effective_from.isoformat()},
+        reason=body.reason,
+    )
+    db.refresh(ch)
+    return _change_out(ch)
+
+
+@router.post("/parameters/changes/{change_id}/decision", response_model=ParameterChangeOut)
+def decide_change(db: DB, actor: ActorDep, change_id: int, body: DecisionIn) -> ParameterChangeOut:
+    ch = db.scalars(select(m.ParameterChange).where(m.ParameterChange.id == change_id).with_for_update()).one_or_none()
+    if ch is None:
+        raise Problem(404, "not_found", "Changement inconnu")
+    state = prm.check_decision(actor, ChangeState(ch.state), ch.proposed_by, ch.jurisdiction, body.approve, body.reason)
+    before = prm.value_at(approved_changes(db), ch.key, ch.jurisdiction, ch.effective_from)
+    ch.state, ch.decided_by, ch.decided_at, ch.decision_reason = state.value, actor.id, datetime.now(UTC), body.reason
+    record(
+        db,
+        actor=actor.id,
+        action="parameter.approved" if body.approve else "parameter.rejected",
+        object_type="parameter",
+        object_id=f"{ch.key}@{ch.jurisdiction or '*'}#{ch.id}",
+        before={"value": before},
+        after={"value": ch.value, "effective_from": ch.effective_from.isoformat(), "state": state.value},
+        reason=body.reason,
+    )
+    db.flush()
+    return _change_out(ch)
 
 
 # --- Copilot -----------------------------------------------------------------------------------------

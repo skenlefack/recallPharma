@@ -23,7 +23,6 @@ from recallpharma.api.problems import Problem
 from recallpharma.db import mapping
 from recallpharma.db import models as m
 from recallpharma.db.session import get_session
-from recallpharma.domain.banners import NOT_AUTHORISED_HERE
 from recallpharma.domain.comparison import Entry, compare
 from recallpharma.domain.evaluation import applies_in
 from recallpharma.domain.model import Status
@@ -243,7 +242,7 @@ def search_authorisations(db: DB, delegation: DelegationDep, body: SearchIn) -> 
         rows=here[:MAX_ROWS],
         truncated=len(here) > MAX_ROWS,
         elsewhere=elsewhere if not here else [],
-        notice=NOT_AUTHORISED_HERE if not here and elsewhere else None,
+        notice=registry.parameters(db, day).texts.not_authorised_here if not here and elsewhere else None,
         as_of=day,
         query=query,
     )

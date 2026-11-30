@@ -345,6 +345,30 @@ test("administration : tableau de bord pour l'administrateur, accès refusé au 
   await expect(page.getByRole("heading", { name: "Administration réservée" })).toBeVisible();
 });
 
+test("paramètres : un texte de bandeau change sans livraison de code, après approbation d'un second administrateur (CT-ADM-04)", async ({ page }) => {
+  test.setTimeout(120_000);
+  const reason = `Parcours e2e ${Date.now()}`;
+  const text = `Aucune source officielle exploitable à ce jour (${reason}).`;
+  await login(page, "cpt-09");
+  await page.goto("/admin/parametres");
+  const card = page.locator("section", { has: page.getByRole("heading", { name: "Bandeau « non vérifiable »" }) });
+  await card.getByRole("button", { name: "Proposer un changement" }).click();
+  await card.getByLabel("Nouveau texte").fill(text);
+  await card.getByLabel("Date d'effet").fill("2030-01-01"); // date lointaine : les autres parcours n'en voient rien
+  await card.getByLabel("Motif").fill(reason);
+  await card.getByRole("button", { name: "Soumettre à approbation" }).click();
+  await expect(page.getByRole("status")).toContainText("sans effet tant qu'un second administrateur");
+  const item = page.locator(".param-changes li", { hasText: reason });
+  await expect(item).toContainText("En attente d'un second administrateur fonctionnel");
+
+  await login(page, "cpt-14");
+  await page.goto("/admin/parametres");
+  await item.getByRole("button", { name: "Décider…" }).click();
+  await item.getByRole("button", { name: "Approuver" }).click();
+  await expect(page.getByRole("status")).toContainText("s'applique à partir du 2030-01-01");
+  await expect(page.locator("tr", { hasText: text })).toContainText("approuvé");
+});
+
 test("comptes : le périmètre d'écriture se limite à une juridiction, puis revient à toutes (CT-ADM-01)", async ({ page }) => {
   test.setTimeout(90_000);
   await login(page, "cpt-09");

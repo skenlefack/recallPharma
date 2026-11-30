@@ -717,6 +717,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/parameters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Parameters */
+        get: operations["list_parameters_v1_admin_parameters_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/parameters/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Change
+         * @description Nouvelle version d'un paramètre, sans effet avant l'approbation d'un second administrateur fonctionnel.
+         */
+        post: operations["propose_change_v1_admin_parameters_changes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/parameters/changes/{change_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Change */
+        post: operations["decide_change_v1_admin_parameters_changes__change_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/copilot/feedback": {
         parameters: {
             query?: never;
@@ -1599,6 +1653,13 @@ export interface components {
             /** Temporary Password */
             temporary_password: string;
         };
+        /** DecisionIn */
+        DecisionIn: {
+            /** Approve */
+            approve: boolean;
+            /** Reason */
+            reason?: string | null;
+        };
         /** DocumentOut */
         DocumentOut: {
             /** Id */
@@ -1962,6 +2023,97 @@ export interface components {
             as_of: string;
             /** Permissions */
             permissions: string[];
+        };
+        /** ParameterChangeIn */
+        ParameterChangeIn: {
+            /** Key */
+            key: string;
+            /** Jurisdiction */
+            jurisdiction?: string | null;
+            /** Value */
+            value: number | string;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Reason */
+            reason: string;
+        };
+        /** ParameterChangeOut */
+        ParameterChangeOut: {
+            /** Id */
+            id: number;
+            /** Key */
+            key: string;
+            /** Jurisdiction */
+            jurisdiction: string | null;
+            /** Value */
+            value: number | string;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Reason */
+            reason: string;
+            /** State */
+            state: string;
+            /** Proposed By */
+            proposed_by: string;
+            /**
+             * Proposed At
+             * Format: date-time
+             */
+            proposed_at: string;
+            /** Decided By */
+            decided_by: string | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decision Reason */
+            decision_reason: string | null;
+        };
+        /** ParameterOut */
+        ParameterOut: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Rule */
+            rule: string;
+            /** Kind */
+            kind: string;
+            /** Default */
+            default: number | string;
+            /** Per Jurisdiction */
+            per_jurisdiction: boolean;
+            /** Minimum */
+            minimum: number | null;
+            /** Maximum */
+            maximum: number | null;
+            /** Values */
+            values: components["schemas"]["ParameterValueOut"][];
+        };
+        /** ParameterValueOut */
+        ParameterValueOut: {
+            /** Jurisdiction */
+            jurisdiction: string | null;
+            /** Value */
+            value: number | string;
+            /** Is Default */
+            is_default: boolean;
+        };
+        /** ParametersOut */
+        ParametersOut: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Parameters */
+            parameters: components["schemas"]["ParameterOut"][];
+            /** Changes */
+            changes: components["schemas"]["ParameterChangeOut"][];
         };
         /** PassageOut */
         PassageOut: {
@@ -4190,6 +4342,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlertRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_parameters_v1_admin_parameters_get: {
+        parameters: {
+            query?: {
+                as_of?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParametersOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_change_v1_admin_parameters_changes_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParameterChangeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParameterChangeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_change_v1_admin_parameters_changes__change_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path: {
+                change_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParameterChangeOut"];
                 };
             };
             /** @description Validation Error */

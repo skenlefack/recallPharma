@@ -102,7 +102,7 @@ On se connecte sur la page `/connexion` du site ; Keycloak reste l'annuaire (com
 ## Contrôles
 
 ```sh
-uv run pytest            # 251 tests ; ceux de l'API créent une base recallpharma_test par module
+uv run pytest            # 256 tests ; ceux de l'API créent une base recallpharma_test par module
 uv run ruff check . && uv run ruff format --check .
 uv run mypy              # typage strict
 uv run lint-imports      # le domaine ne dépend ni de FastAPI, ni de SQLAlchemy, ni de Pydantic
@@ -131,8 +131,11 @@ Espace `/admin` (lien « Admin » du menu), ouvert aux administrateurs fonctionn
 | Comptes et rôles | Création (mot de passe provisoire affiché une fois), rôles, périmètre d'écriture par juridiction, désactivation (sessions fermées), réinitialisation du mot de passe ; réservé aux administrateurs |
 | AMM | Toutes les AMM, publiées ou dans le circuit, avec filtres |
 | Alertes | Publication et clôture motivée ; administrateur fonctionnel et évaluateur de pharmacovigilance |
+| Paramètres | Textes des bandeaux et délai de revérification par juridiction : versions datées, approuvées par un second administrateur fonctionnel (CT-ADM-04) |
 | Copilot | Retours des utilisateurs (utile, erreur signalée) avec la question et le modèle |
 | Journal d'audit | Écritures paginées et filtrées, intégrité de la chaîne |
+
+**Paramètres sans livraison de code (EXF-ADM-04, CU-37, CT-ADM-04).** Les textes des bandeaux (consigne de suspension et de retrait, renouvellement en instance, expirée à confirmer, non vérifiable, non vérifié comme autorisé ici) et le délai de revérification par juridiction (RG-13) se modifient dans `/admin/parametres`. Chaque changement est une version avec date d'effet (`POST /v1/admin/parameters/changes`) ; il reste sans effet tant qu'un second administrateur fonctionnel, distinct de celui qui l'a proposé, ne l'a pas approuvé (`POST /v1/admin/parameters/changes/{id}/decision`, rejet motivé). Les fiches, la recherche, l'API et le Copilot appliquent la version en vigueur à la date demandée (`as_of`) ; propositions et décisions sont au journal avec la valeur avant et après.
 
 **Périmètre d'écriture (CT-ADM-01).** Un compte peut être limité à une ou plusieurs juridictions (`PUT /v1/admin/accounts/{id}/jurisdictions`, liste vide = toutes). Hors de son périmètre, il lit tout mais n'écrit rien : création, modification, soumission, consultation des sources et validations d'une proposition, mise à jour d'une AMM, publication et clôture d'une alerte sont refusées par l'API (403 `out_of_scope`) ; à l'import, les lignes d'une autre juridiction sont écartées. Chaque refus est écrit au journal (`refus:hors_perimetre`, avec la requête) dans sa propre transaction, puisque celle de la requête est annulée. Le périmètre est tenu par RecallPharma, pas par Keycloak, qui ne porte que l'identité et les rôles.
 
@@ -283,4 +286,4 @@ Ce que montre ce passage :
 2. Vrais RCP : charger les premiers RCP réels dès la convention signée, puis refaire la mesure de la recherche sur ces textes plus longs. Reconnaissance de caractères pour les PDF scannés.
 3. Réentraînement avec les nouveaux outils : les scénarios `rcp`, `rcp-registre` et `comparaison` sont dans le jeu `copilot-donnees-2026.11-2`.
 
-Fait depuis : filtres de recherche, sans texte au besoin (Pays A, bovins, injectables, AMM valides : CT-RCH-02) ; validateur limité à une juridiction, refus d'écriture journalisé (voir « Administration ») ; import des listes officielles en CSV ou XLSX (voir « Circuit de validation ») ; alerte rouge pour un usage interdit par le RCP chez l'espèce ou la catégorie de production choisie sur la fiche (RG-17) ; extraction des rubriques depuis les PDF déposés (voir « Texte des RCP ») et affichage du document source, ouvert à la page citée, à côté du tableau de la première validation (`GET /v1/curation/documents/{id}/file`, réservé aux rôles du circuit).
+Fait depuis : paramètres modifiables sans livraison de code, sous double approbation et avec date d'effet (voir « Administration ») ; filtres de recherche, sans texte au besoin (Pays A, bovins, injectables, AMM valides : CT-RCH-02) ; validateur limité à une juridiction, refus d'écriture journalisé (voir « Administration ») ; import des listes officielles en CSV ou XLSX (voir « Circuit de validation ») ; alerte rouge pour un usage interdit par le RCP chez l'espèce ou la catégorie de production choisie sur la fiche (RG-17) ; extraction des rubriques depuis les PDF déposés (voir « Texte des RCP ») et affichage du document source, ouvert à la page citée, à côté du tableau de la première validation (`GET /v1/curation/documents/{id}/file`, réservé aux rôles du circuit).

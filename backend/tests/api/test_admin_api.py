@@ -38,7 +38,7 @@ def test_overview_counts(client: TestClient) -> None:
     assert sum(o["statuses"].values()) == o["authorisations"]["publiée"]
     assert o["alerts_open"]["rouge"] >= 1
     assert o["audit_chain_intact"] is True
-    assert set(o["permissions"]) == {"comptes", "alertes"}
+    assert set(o["permissions"]) == {"comptes", "alertes", "parametres"}
     assert client.get("/v1/admin/overview", headers=as_user(AUDITOR)).json()["permissions"] == []
 
 

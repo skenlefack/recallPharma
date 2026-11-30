@@ -7,19 +7,20 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import Select, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from recallpharma.api import schemas as s
 from recallpharma.api.problems import Problem
 from recallpharma.config import get_settings
 from recallpharma.db import mapping
 from recallpharma.db import models as m
+from recallpharma.db.parameters import effective_at
 from recallpharma.db.session import get_session
-from recallpharma.domain.banners import NOT_AUTHORISED_HERE
 from recallpharma.domain.batch import BatchRecall, check_batch
 from recallpharma.domain.categories import BY_CODE, CATEGORIES, Category
 from recallpharma.domain.evaluation import Assessment, applies_in, assess
 from recallpharma.domain.identifiers import normalise_ma_number
+from recallpharma.domain.parameters import Effective
 from recallpharma.domain.prohibitions import categories_for, check_use, restrictions_from
 from recallpharma.domain.search_filters import FAMILY_BY_CODE, STATUSES, families_present, family_of
 from recallpharma.domain.withdrawal import Outcome, compute_withdrawal_end
@@ -55,13 +56,25 @@ def _assessment_out(a: Assessment) -> s.AssessmentOut:
     )
 
 
-def _assess(row: m.Authorisation, as_of: date, known_at: date | None = None) -> Assessment:
+def parameters(db: Session, as_of: date) -> Effective:
+    """Paramètres en vigueur à la date demandée (EXF-ADM-04) : textes des bandeaux, délai de revérification."""
+    return effective_at(db, as_of)
+
+
+def _assess(
+    row: m.Authorisation, as_of: date, known_at: date | None = None, params: Effective | None = None
+) -> Assessment:
+    if params is None:
+        session = object_session(row)
+        assert session is not None
+        params = parameters(session, as_of)
     return assess(
         mapping.authorisation(row),
-        mapping.jurisdiction(row.jurisdiction),
+        params.jurisdiction(mapping.jurisdiction(row.jurisdiction)),
         [mapping.substance(c.substance) for c in row.product.components],
         as_of=as_of,
         known_at=known_at,
+        texts=params.texts,
     )
 
 
@@ -146,6 +159,7 @@ def search(
     if applicable_only and jurisdiction is None:
         raise Problem(422, "validation", "Indiquer la juridiction pour ne garder que les AMM qui y valent")
     day = resolve_as_of(as_of)
+    params = parameters(db, day)
     unaccent = func.reg.f_unaccent
     stmt = (
         select(m.Authorisation.id)
@@ -194,7 +208,7 @@ def search(
         applies = jurisdiction is None or applies_in(juris, jurisdiction)
         if applicable_only and not applies:
             continue
-        assessment = _assess(row, day)
+        assessment = _assess(row, day, params=params)
         if status is not None and assessment.status.value != status:
             continue
         hits.append(
@@ -215,7 +229,7 @@ def search(
     hits = hits[:limit]
     notice = None
     if jurisdiction is not None and not any(h.applies_to_requested for h in hits):
-        notice = NOT_AUTHORISED_HERE  # RG-16 : jamais « interdit »
+        notice = params.texts.not_authorised_here  # RG-16 : jamais « interdit »
     return s.SearchResult(
         query=q or "",
         category=category,

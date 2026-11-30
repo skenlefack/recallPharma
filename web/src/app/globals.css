@@ -4801,3 +4801,48 @@ a.admin-kpi:hover::after {
     gap: 2px;
   }
 }
+
+/* Paramètres versionnés (EXF-ADM-04) */
+.param-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.param-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.param-head .admin-btn {
+  margin-left: auto;
+}
+.param-value {
+  overflow-wrap: anywhere;
+}
+.param-changes {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.param-changes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.param-changes .param-value {
+  margin: 6px 0;
+  font-weight: 600;
+}
+.param-caption {
+  padding: 14px 16px 6px;
+  text-align: left;
+  font-weight: 700;
+}

@@ -346,6 +346,30 @@ class AccountMfa(Base):
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class ParameterChange(Base):
+    """Version d'un paramètre (EXF-ADM-04) : proposée, puis approuvée ou rejetée par un second administrateur
+    fonctionnel ; seule une version approuvée s'applique, à sa date d'effet."""
+
+    __tablename__ = "parameter_change"
+    __table_args__ = (
+        CheckConstraint("state IN ('en attente d''approbation', 'approuvé', 'rejeté')", name="state"),
+        {"schema": "core"},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(Text)
+    jurisdiction: Mapped[str | None] = mapped_column(ForeignKey("reg.jurisdiction.code"))
+    value: Mapped[Any] = mapped_column(JSONB)
+    effective_from: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text)
+    proposed_by: Mapped[str] = mapped_column(ForeignKey("core.account.id"))
+    proposed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    decided_by: Mapped[str | None] = mapped_column(ForeignKey("core.account.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_reason: Mapped[str | None] = mapped_column(Text)
+
+
 class Proposal(Base):
     """Proposition de fiche (création ou mise à jour d'une AMM) qui suit le circuit A → B → C (M02)."""
 

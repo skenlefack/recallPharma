@@ -51,8 +51,26 @@ NOT_AUTHORISED_HERE = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class BannerTexts:
+    """Textes paramétrables des bandeaux (EXF-ADM-04) ; les valeurs par défaut sont celles du D3."""
+
+    do_not_dispense: str = _DO_NOT_DISPENSE
+    renewal_pending: str = "Renouvellement en cours d'examen ; statut à confirmer auprès de l'autorité."
+    expired_to_confirm: str = "Date d'expiration dépassée sans renouvellement connu : vérifier auprès de l'autorité."
+    unverifiable: str = "Aucune source officielle exploitable : aucune valeur n'est présentée comme certaine."
+    not_authorised_here: str = NOT_AUTHORISED_HERE
+
+
+DEFAULT_TEXTS = BannerTexts()
+
+
 def regulatory_banners(
-    ma: MarketingAuthorisation, status: Status, as_of: date, known_at: date | None = None
+    ma: MarketingAuthorisation,
+    status: Status,
+    as_of: date,
+    known_at: date | None = None,
+    texts: BannerTexts = DEFAULT_TEXTS,
 ) -> list[Banner]:
     """RG-15 : suspension et retrait ; RG-03 : statuts à confirmer."""
     out: list[Banner] = []
@@ -61,7 +79,7 @@ def regulatory_banners(
         if e.type is EventType.SUSPENSION and status is Status.SUSPENDED:
             text = (
                 f"AMM suspendue dans cette juridiction depuis le {e.effective_date.isoformat()}. "
-                f"Motif : {reason}. {_DO_NOT_DISPENSE}"
+                f"Motif : {reason}. {texts.do_not_dispense}"
             )
             if e.end_date is not None and e.end_date < as_of:
                 text += " Échéance de la suspension dépassée : à confirmer auprès de l'autorité."
@@ -73,7 +91,7 @@ def regulatory_banners(
                     "RG-15",
                     BannerLevel.RED,
                     f"AMM {verb} dans cette juridiction depuis le {e.effective_date.isoformat()}. "
-                    f"Motif : {reason}. {_DO_NOT_DISPENSE}",
+                    f"Motif : {reason}. {texts.do_not_dispense}",
                 )
             )
         elif e.type is EventType.WITHDRAWAL_BY_HOLDER:
@@ -86,29 +104,11 @@ def regulatory_banners(
                 )
             )
     if status is Status.RENEWAL_PENDING:
-        out.append(
-            Banner(
-                "RG-03",
-                BannerLevel.ORANGE,
-                "Renouvellement en cours d'examen ; statut à confirmer auprès de l'autorité.",
-            )
-        )
+        out.append(Banner("RG-03", BannerLevel.ORANGE, texts.renewal_pending))
     elif status is Status.EXPIRED_TO_CONFIRM:
-        out.append(
-            Banner(
-                "RG-03",
-                BannerLevel.ORANGE,
-                "Date d'expiration dépassée sans renouvellement connu : vérifier auprès de l'autorité.",
-            )
-        )
+        out.append(Banner("RG-03", BannerLevel.ORANGE, texts.expired_to_confirm))
     elif status is Status.UNVERIFIABLE:
-        out.append(
-            Banner(
-                "RG-03",
-                BannerLevel.GREY,
-                "Aucune source officielle exploitable : aucune valeur n'est présentée comme certaine.",
-            )
-        )
+        out.append(Banner("RG-03", BannerLevel.GREY, texts.unverifiable))
     return out
 
 
