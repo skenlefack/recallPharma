@@ -76,6 +76,27 @@ test("consultation : recherche tolérante, bandeau rouge, délai d'attente, lot"
   await expect(lot).toContainText("Ne constitue pas une authentification.");
 });
 
+test("recherche filtrée : Pays A, bovins, injectables, AMM valides, sans texte (CT-RCH-02)", async ({ page, request }) => {
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Juridiction", exact: true }).selectOption("PA");
+  await page.getByLabel("Espèce cible").selectOption("bovins");
+  await page.getByLabel("Forme pharmaceutique").selectOption("injectable");
+  await page.getByLabel("Statut de l'AMM").selectOption("valide");
+  await page.getByLabel("Seulement les AMM valables dans ce pays").check();
+  await page.getByRole("button", { name: "Rechercher" }).click();
+  await expect(page).toHaveURL(/species=bovins/);
+
+  const api = await request.get(
+    "http://localhost:8100/v1/search?jurisdiction=PA&applicable_only=true&species=bovins&form=injectable&status=valide&limit=100",
+  );
+  const expected = (await api.json()).hits.length;
+  expect(expected).toBeGreaterThan(0);
+  await expect(page.getByRole("heading", { name: `${expected} résultats` })).toBeVisible();
+  await expect(page.locator(".hit")).toHaveCount(expected);
+  await expect(page.getByText("AMM étrangère à la juridiction demandée")).toHaveCount(0);
+  await expect(page.getByText("· bovins · injectables · AMM valide · valables en Pays A")).toBeVisible();
+});
+
 test("fiche : un usage interdit par le RCP s'annonce en rouge, sans date calculée (RG-17)", async ({ page }) => {
   await page.goto("/amm/amm-006");
   const calc = card(page, "Calculer la fin du délai d'attente");

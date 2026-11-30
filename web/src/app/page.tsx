@@ -22,10 +22,23 @@ import {
 import { CountUp } from "@/components/CountUp";
 import { AssessmentLine, NoticeBox, statusTone } from "@/components/regulatory";
 import { Wave } from "@/components/Wave";
-import { type Alert, ApiError, type Category, type Jurisdiction, type SearchResult, api, query } from "@/lib/api";
+import { type Alert, ApiError, type Category, type Jurisdiction, type Schemas, type SearchResult, api, query } from "@/lib/api";
 import { IMAGES } from "@/lib/images";
 
-type Props = { searchParams: Promise<{ q?: string; category?: string; jurisdiction?: string; as_of?: string }> };
+type Props = {
+  searchParams: Promise<{
+    q?: string;
+    category?: string;
+    jurisdiction?: string;
+    as_of?: string;
+    species?: string;
+    form?: string;
+    status?: string;
+    applicable_only?: string;
+  }>;
+};
+
+const NO_FILTERS: Schemas["SearchFiltersOut"] = { species: [], forms: [], statuses: [] };
 
 const CATEGORY_ICONS: Record<string, (p: { size?: number }) => React.ReactNode> = {
   antibiotiques: PillIcon,
@@ -61,19 +74,38 @@ const WHY = [
 ];
 
 export default async function SearchPage({ searchParams }: Props) {
-  const { q = "", category = "", jurisdiction = "", as_of = "" } = await searchParams;
-  const [jurisdictions, categories] = await Promise.all([
+  const { q = "", category = "", jurisdiction = "", as_of = "", ...params } = await searchParams;
+  const [jurisdictions, categories, filters] = await Promise.all([
     api<Jurisdiction[]>("/v1/jurisdictions"),
     api<Category[]>("/v1/categories").catch(() => [] as Category[]),
+    api<Schemas["SearchFiltersOut"]>("/v1/search/filters").catch(() => NO_FILTERS),
   ]);
   const active = categories.find((c) => c.code === category);
-  const searching = q.trim().length >= 2 || active !== undefined;
+  // CT-RCH-02 : filtres cumulables, sans texte au besoin ; « valables dans ce pays » exige une juridiction.
+  const species = filters.species.includes(params.species ?? "") ? params.species : undefined;
+  const form = filters.forms.find((f) => f.code === params.form);
+  const status = filters.statuses.includes(params.status ?? "") ? params.status : undefined;
+  const applicableOnly = params.applicable_only === "true" && jurisdiction !== "";
+  const filtered = species !== undefined || form !== undefined || status !== undefined;
+  const searching = q.trim().length >= 2 || active !== undefined || filtered;
   const alerts = searching ? [] : await api<Alert[]>("/v1/alerts").catch(() => [] as Alert[]);
   let result: SearchResult | null = null;
   let error: string | null = null;
   if (searching) {
     try {
-      result = await api<SearchResult>(`/v1/search${query({ q: q.trim().length >= 2 ? q : "", category: active?.code, jurisdiction, as_of, limit: "100" })}`);
+      result = await api<SearchResult>(
+        `/v1/search${query({
+          q: q.trim().length >= 2 ? q : "",
+          category: active?.code,
+          jurisdiction,
+          species,
+          form: form?.code,
+          status,
+          applicable_only: applicableOnly ? "true" : "",
+          as_of,
+          limit: "100",
+        })}`,
+      );
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Recherche indisponible";
     }
@@ -99,7 +131,7 @@ export default async function SearchPage({ searchParams }: Props) {
               Statut de l&apos;AMM, texte du RCP, délais d&apos;attente et alertes, pour un pays et une date.
             </p>
           )}
-          <form className="hero-search" role="search" action="/">
+          <form id="recherche" className="hero-search" role="search" action="/">
             <label className="hero-field hero-field-main">
               <SearchIcon size={20} />
               <span className="sr-only">Recherche</span>
@@ -121,7 +153,6 @@ export default async function SearchPage({ searchParams }: Props) {
                 placeholder={active ? "Affiner…" : "Médicament, substance, n° d'AMM…"}
                 aria-label="Recherche"
                 minLength={2}
-                required={!active}
               />
             </label>
             <label className="hero-field">
@@ -146,6 +177,35 @@ export default async function SearchPage({ searchParams }: Props) {
               <span>Rechercher</span>
             </button>
           </form>
+          <div className="hero-filters" role="group" aria-label="Filtres de la recherche">
+            <span className="hero-categories-label">Filtrer</span>
+            <select name="species" form="recherche" defaultValue={species ?? ""} aria-label="Espèce cible">
+              <option value="">Toutes les espèces</option>
+              {filters.species.map((sp) => (
+                <option key={sp}>{sp}</option>
+              ))}
+            </select>
+            <select name="form" form="recherche" defaultValue={form?.code ?? ""} aria-label="Forme pharmaceutique">
+              <option value="">Toutes les formes</option>
+              {filters.forms.map((f) => (
+                <option key={f.code} value={f.code}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+            <select name="status" form="recherche" defaultValue={status ?? ""} aria-label="Statut de l'AMM">
+              <option value="">Tous les statuts</option>
+              {filters.statuses.map((st) => (
+                <option key={st} value={st}>
+                  AMM {st}
+                </option>
+              ))}
+            </select>
+            <label className="hero-filter-check">
+              <input type="checkbox" name="applicable_only" value="true" form="recherche" defaultChecked={applicableOnly} />
+              Seulement les AMM valables dans ce pays
+            </label>
+          </div>
           <nav className="hero-categories" aria-label="Catégories de médicaments">
             <span className="hero-categories-label">Parcourir</span>
             {categories.map((c) => {
@@ -184,7 +244,12 @@ export default async function SearchPage({ searchParams }: Props) {
             </h2>
             <span className="muted small">
               {q && <>pour « {q} » </>}
-              {active && <>dans {active.label.toLowerCase()} </>}· situation au {result.as_of}
+              {active && <>dans {active.label.toLowerCase()} </>}
+              {species && <>· {species} </>}
+              {form && <>· {form.label.toLowerCase()} </>}
+              {status && <>· AMM {status} </>}
+              {applicableOnly && <>· valables en {jurisdictions.find((j) => j.code === jurisdiction)?.name ?? jurisdiction} </>}
+              · situation au {result.as_of}
             </span>
           </div>
           {result.notice && <NoticeBox>{result.notice}</NoticeBox>}

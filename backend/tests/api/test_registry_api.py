@@ -38,6 +38,56 @@ def test_categories_count_and_filter_search(client: TestClient) -> None:
     assert client.get("/v1/search", params={"category": "inconnue", **AS_OF}).status_code == 422
 
 
+def test_filters_match_the_reference_query_ct_rch_02(client: TestClient) -> None:
+    """Pays A, bovins, forme injectable, AMM valide : même liste que la requête de référence, fiche par fiche."""
+    filters = {"jurisdiction": "PA", "applicable_only": "true", "species": "bovins", "form": "injectable"}
+    res = client.get("/v1/search", params={**filters, "status": "valide", "limit": "100", **AS_OF}).json()
+    published = client.get(
+        "/v1/admin/authorisations", headers={"X-RecallPharma-User": "cpt-11"}, params={"state": "publiée"}
+    ).json()
+    reference = set()
+    for row in published:
+        sheet = client.get(f"/v1/authorisations/{row['id']}", params=AS_OF).json()
+        juris, identity = sheet["jurisdiction"], sheet["identity"]
+        if (
+            "PA" in (juris["code"], *juris["members"])
+            and "bovins" in identity["target_species"]
+            and "injectable" in identity["pharmaceutical_form"]
+            and sheet["assessment"]["status"] == "valide"
+        ):
+            reference.add(row["id"])
+    assert reference and len(reference) < len(published)
+    ids = [h["authorisation_id"] for h in res["hits"]]
+    assert set(ids) == reference and len(ids) == len(reference)
+    assert res["notice"] is None and all(h["applies_to_requested"] for h in res["hits"])
+    assert (res["species"], res["form"], res["status"], res["applicable_only"]) == (
+        "bovins",
+        "injectable",
+        "valide",
+        True,
+    )
+
+    # Sans le filtre de statut, les AMM suspendues ou retirées reviennent, avec leur statut affiché.
+    wider = client.get("/v1/search", params={**filters, "limit": "100", **AS_OF}).json()["hits"]
+    assert reference < {h["authorisation_id"] for h in wider}
+    assert {h["assessment"]["status"] for h in wider} - {"valide"}
+
+
+def test_filter_values_and_validation(client: TestClient) -> None:
+    f = client.get("/v1/search/filters").json()
+    assert "bovins" in f["species"] and "valide" in f["statuses"]
+    assert [x["code"] for x in f["forms"]][:2] == ["injectable", "buvable"]
+    assert client.get("/v1/search", params={"form": "gelule", **AS_OF}).status_code == 422
+    assert client.get("/v1/search", params={"status": "active", **AS_OF}).status_code == 422
+    assert client.get("/v1/search", params={"species": "bovins", "applicable_only": "true"}).status_code == 422
+    dogs = client.get("/v1/search", params={"species": "chiens", "q": "produit", **AS_OF}).json()["hits"]
+    assert dogs and all(
+        "chiens"
+        in client.get(f"/v1/authorisations/{h['authorisation_id']}", params=AS_OF).json()["identity"]["target_species"]
+        for h in dogs
+    )
+
+
 def test_unpublished_never_visible(client: TestClient) -> None:
     assert client.get("/v1/authorisations/amm-024", params=AS_OF).status_code == 404
     hits = client.get("/v1/search", params={"q": "albendazole", **AS_OF}).json()["hits"]

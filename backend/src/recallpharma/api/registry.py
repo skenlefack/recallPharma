@@ -21,6 +21,7 @@ from recallpharma.domain.categories import BY_CODE, CATEGORIES, Category
 from recallpharma.domain.evaluation import Assessment, applies_in, assess
 from recallpharma.domain.identifiers import normalise_ma_number
 from recallpharma.domain.prohibitions import categories_for, check_use, restrictions_from
+from recallpharma.domain.search_filters import FAMILY_BY_CODE, STATUSES, families_present, family_of
 from recallpharma.domain.withdrawal import Outcome, compute_withdrawal_end
 
 router = APIRouter(prefix="/v1", tags=["registre"])
@@ -124,13 +125,26 @@ def search(
     ] = None,
     category: Annotated[str | None, Query(description="Catégorie de médicament (voir /v1/categories)")] = None,
     jurisdiction: str | None = None,
+    species: Annotated[str | None, Query(max_length=50, description="Espèce cible (voir /v1/search/filters)")] = None,
+    form: Annotated[str | None, Query(description="Famille de forme pharmaceutique (voir /v1/search/filters)")] = None,
+    status: Annotated[str | None, Query(description="Statut calculé à la date demandée (RG-03)")] = None,
+    applicable_only: Annotated[
+        bool, Query(description="Seulement les AMM qui valent dans la juridiction demandée (RG-05)")
+    ] = False,
     as_of: AsOf = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> s.SearchResult:
-    if q is None and category is None:
-        raise Problem(422, "validation", "Indiquer un texte à rechercher ou une catégorie")
+    """Recherche plein texte, par catégorie ou par filtres (CT-RCH-01, CT-RCH-02) ; les filtres se cumulent."""
+    if q is None and category is None and species is None and form is None and status is None:
+        raise Problem(422, "validation", "Indiquer un texte à rechercher, une catégorie ou un filtre")
     if category is not None and category not in BY_CODE:
         raise Problem(422, "validation", "Catégorie inconnue")
+    if form is not None and form not in FAMILY_BY_CODE:
+        raise Problem(422, "validation", "Famille de forme inconnue")
+    if status is not None and status not in STATUSES:
+        raise Problem(422, "validation", "Statut inconnu")
+    if applicable_only and jurisdiction is None:
+        raise Problem(422, "validation", "Indiquer la juridiction pour ne garder que les AMM qui y valent")
     day = resolve_as_of(as_of)
     unaccent = func.reg.f_unaccent
     stmt = (
@@ -140,8 +154,12 @@ def search(
         .join(m.Substance, m.Substance.id == m.ProductComponent.substance_id)
         .where(m.Authorisation.publication_state == "publiée")
         .group_by(m.Authorisation.id, m.Product.id)
-        .limit(limit * 3)
     )
+    # Le statut est calculé après coup : sans texte, ou avec un filtre de statut, toute la sélection est évaluée.
+    if q is not None and status is None and not applicable_only:
+        stmt = stmt.limit(limit * 3)
+    if species is not None:
+        stmt = stmt.where(m.Product.target_species.contains([species]))
     if category is not None:
         stmt = stmt.where(m.Authorisation.product_id.in_(_in_category(BY_CODE[category])))
     if q is None:
@@ -170,8 +188,15 @@ def search(
     rows = {r.id: r for r in db.scalars(select(m.Authorisation).where(m.Authorisation.id.in_(ranked)))}
     hits: list[s.SearchHit] = []
     for row in (rows[i] for i in ranked):
+        if form is not None and family_of(row.product.pharmaceutical_form) != FAMILY_BY_CODE[form]:
+            continue
         juris = mapping.jurisdiction(row.jurisdiction)
         applies = jurisdiction is None or applies_in(juris, jurisdiction)
+        if applicable_only and not applies:
+            continue
+        assessment = _assess(row, day)
+        if status is not None and assessment.status.value != status:
+            continue
         hits.append(
             s.SearchHit(
                 authorisation_id=row.id,
@@ -183,7 +208,7 @@ def search(
                 designation=row.product.designation,
                 holder=row.holder,
                 substances=[c.substance.inn_name for c in row.product.components],
-                assessment=_assessment_out(_assess(row, day)),
+                assessment=_assessment_out(assessment),
             )
         )
     hits.sort(key=lambda h: not h.applies_to_requested)  # tri stable : pertinence conservée
@@ -192,7 +217,36 @@ def search(
     if jurisdiction is not None and not any(h.applies_to_requested for h in hits):
         notice = NOT_AUTHORISED_HERE  # RG-16 : jamais « interdit »
     return s.SearchResult(
-        query=q or "", category=category, jurisdiction=jurisdiction, as_of=day, hits=hits, notice=notice
+        query=q or "",
+        category=category,
+        jurisdiction=jurisdiction,
+        species=species,
+        form=form,
+        status=status,
+        applicable_only=applicable_only,
+        as_of=day,
+        hits=hits,
+        notice=notice,
+    )
+
+
+@router.get("/search/filters", response_model=s.SearchFiltersOut)
+def search_filters(db: DB) -> s.SearchFiltersOut:
+    """Valeurs proposées par les filtres : espèces et familles de forme présentes parmi les AMM publiées."""
+    published = (
+        select(m.Product)
+        .join(m.Authorisation, m.Authorisation.product_id == m.Product.id)
+        .where(m.Authorisation.publication_state == "publiée")
+        .distinct()
+    )
+    products = list(db.scalars(published))
+    return s.SearchFiltersOut(
+        species=sorted({sp for p in products for sp in p.target_species}),
+        forms=[
+            s.FormFamilyOut(code=f.code, label=f.label)
+            for f in families_present(p.pharmaceutical_form for p in products)
+        ],
+        statuses=list(STATUSES),
     )
 
 

@@ -87,6 +87,7 @@
           "registre"
         ],
         "summary": "Search",
+        "description": "Recherche plein texte, par catégorie ou par filtres (CT-RCH-01, CT-RCH-02) ; les filtres se cumulent.",
         "operationId": "search_v1_search_get",
         "parameters": [
           {
@@ -144,6 +145,73 @@
             }
           },
           {
+            "name": "species",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 50
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Espèce cible (voir /v1/search/filters)",
+              "title": "Species"
+            },
+            "description": "Espèce cible (voir /v1/search/filters)"
+          },
+          {
+            "name": "form",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Famille de forme pharmaceutique (voir /v1/search/filters)",
+              "title": "Form"
+            },
+            "description": "Famille de forme pharmaceutique (voir /v1/search/filters)"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Statut calculé à la date demandée (RG-03)",
+              "title": "Status"
+            },
+            "description": "Statut calculé à la date demandée (RG-03)"
+          },
+          {
+            "name": "applicable_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Seulement les AMM qui valent dans la juridiction demandée (RG-05)",
+              "default": false,
+              "title": "Applicable Only"
+            },
+            "description": "Seulement les AMM qui valent dans la juridiction demandée (RG-05)"
+          },
+          {
             "name": "as_of",
             "in": "query",
             "required": false,
@@ -192,6 +260,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/search/filters": {
+      "get": {
+        "tags": [
+          "registre"
+        ],
+        "summary": "Search Filters",
+        "description": "Valeurs proposées par les filtres : espèces et familles de forme présentes parmi les AMM publiées.",
+        "operationId": "search_filters_v1_search_filters_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchFiltersOut"
                 }
               }
             }
@@ -6717,6 +6807,24 @@
         ],
         "title": "FirstValidationIn"
       },
+      "FormFamilyOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "label"
+        ],
+        "title": "FormFamilyOut"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -8199,6 +8307,38 @@
         ],
         "title": "ScopeIn"
       },
+      "SearchFiltersOut": {
+        "properties": {
+          "species": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Species"
+          },
+          "forms": {
+            "items": {
+              "$ref": "#/components/schemas/FormFamilyOut"
+            },
+            "type": "array",
+            "title": "Forms"
+          },
+          "statuses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Statuses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "species",
+          "forms",
+          "statuses"
+        ],
+        "title": "SearchFiltersOut"
+      },
       "SearchHit": {
         "properties": {
           "authorisation_id": {
@@ -8366,6 +8506,44 @@
               }
             ],
             "title": "Jurisdiction"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
+          },
+          "form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "applicable_only": {
+            "type": "boolean",
+            "title": "Applicable Only",
+            "default": false
           },
           "as_of": {
             "type": "string",

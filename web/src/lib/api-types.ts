@@ -62,8 +62,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search */
+        /**
+         * Search
+         * @description Recherche plein texte, par catégorie ou par filtres (CT-RCH-01, CT-RCH-02) ; les filtres se cumulent.
+         */
         get: operations["search_v1_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/search/filters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Filters
+         * @description Valeurs proposées par les filtres : espèces et familles de forme présentes parmi les AMM publiées.
+         */
+        get: operations["search_filters_v1_search_filters_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1712,6 +1735,13 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** FormFamilyOut */
+        FormFamilyOut: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2216,6 +2246,15 @@ export interface components {
              */
             jurisdictions: string[];
         };
+        /** SearchFiltersOut */
+        SearchFiltersOut: {
+            /** Species */
+            species: string[];
+            /** Forms */
+            forms: components["schemas"]["FormFamilyOut"][];
+            /** Statuses */
+            statuses: string[];
+        };
         /** SearchHit */
         SearchHit: {
             /** Authorisation Id */
@@ -2263,6 +2302,17 @@ export interface components {
             category?: string | null;
             /** Jurisdiction */
             jurisdiction: string | null;
+            /** Species */
+            species?: string | null;
+            /** Form */
+            form?: string | null;
+            /** Status */
+            status?: string | null;
+            /**
+             * Applicable Only
+             * @default false
+             */
+            applicable_only: boolean;
             /**
              * As Of
              * Format: date
@@ -2731,6 +2781,14 @@ export interface operations {
                 /** @description Catégorie de médicament (voir /v1/categories) */
                 category?: string | null;
                 jurisdiction?: string | null;
+                /** @description Espèce cible (voir /v1/search/filters) */
+                species?: string | null;
+                /** @description Famille de forme pharmaceutique (voir /v1/search/filters) */
+                form?: string | null;
+                /** @description Statut calculé à la date demandée (RG-03) */
+                status?: string | null;
+                /** @description Seulement les AMM qui valent dans la juridiction demandée (RG-05) */
+                applicable_only?: boolean;
                 /** @description Date d'effet (défaut : aujourd'hui) */
                 as_of?: string | null;
                 limit?: number;
@@ -2757,6 +2815,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_filters_v1_search_filters_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchFiltersOut"];
                 };
             };
         };

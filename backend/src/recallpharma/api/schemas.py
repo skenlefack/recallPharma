@@ -71,9 +71,24 @@ class SearchResult(BaseModel):
     query: str
     category: str | None = None
     jurisdiction: str | None
+    species: str | None = None
+    form: str | None = None
+    status: str | None = None
+    applicable_only: bool = False
     as_of: date
     hits: list[SearchHit]
     notice: str | None = None  # RG-16 quand aucune AMM ne vaut dans la juridiction demandée
+
+
+class FormFamilyOut(BaseModel):
+    code: str
+    label: str
+
+
+class SearchFiltersOut(BaseModel):
+    species: list[str]
+    forms: list[FormFamilyOut]
+    statuses: list[str]
 
 
 class ComponentOut(BaseModel):

@@ -850,6 +850,46 @@ button.icon-button:hover {
   text-transform: uppercase;
   color: rgb(255 255 255 / 72%);
 }
+/* Filtres de la recherche (CT-RCH-02) : reliés au formulaire par l'attribut form. */
+.hero-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  margin-top: 18px;
+}
+.hero-filters select,
+.hero-filter-check {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.86rem;
+  font-weight: 600;
+  background: rgb(4 30 48 / 45%);
+  border: 1px solid rgb(255 255 255 / 35%);
+  backdrop-filter: blur(8px);
+}
+.hero-filters select {
+  width: auto;
+  max-width: 100%;
+  cursor: pointer;
+}
+.hero-filters select option {
+  color: #10212e;
+}
+.hero-filter-check {
+  height: auto;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.hero-filter-check input {
+  accent-color: var(--warm);
+}
 .hero-category {
   --cat: var(--accent);
   display: inline-flex;
