@@ -225,7 +225,20 @@ test("circuit A → B → C : une nouvelle AMM est publiée après double valida
   await page.goto(`/?q=${maNumber}`);
   await expect(page.getByText(`Produit-E${stamp}`)).toBeVisible();
   await page.getByText(`Produit-E${stamp}`).click();
-  await expect(page.getByText("Preuve A · Confirmé")).toBeVisible();
+  await expect(page.getByText("Preuve A · Confirmé").first()).toBeVisible();
+
+  // CT-RCH-03 : le lien source d'un délai d'attente ouvre le document à la page citée ; date et preuve affichées
+  const wpSource = page.getByLabel("Source : Délais d'attente");
+  await expect(wpSource).toContainText("vérifié le");
+  await expect(wpSource).toContainText("Preuve A");
+  const link = wpSource.getByRole("link", { name: /^p\. \d+$/ });
+  await expect(link).toHaveAttribute("target", "_blank");
+  const href = (await link.getAttribute("href")) ?? "";
+  expect(href).toMatch(/^\/api\/bff\/v1\/documents\/\d+\/file#page=\d+$/);
+  const pdf = await page.request.get(href.split("#")[0]);
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["content-type"]).toBe("application/pdf");
+  await expect(page.locator("#preuves tbody tr")).toHaveCount(14);
 });
 
 test("RCP : les rubriques sont extraites du PDF déposé, relues, puis jointes à la proposition", async ({ page }) => {

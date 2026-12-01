@@ -4846,3 +4846,13 @@ a.admin-kpi:hover::after {
   text-align: left;
   font-weight: 700;
 }
+
+/* Source d'une donnée de la fiche (CT-RCH-03) */
+.source-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 8px 0 12px;
+  overflow-wrap: anywhere;
+}

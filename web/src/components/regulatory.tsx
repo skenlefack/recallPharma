@@ -82,3 +82,33 @@ export function NoticeBox({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
+type FieldSource = Schemas["FieldSourceOut"];
+
+/** Lien vers la page citée du document source, ouvert dans un nouvel onglet (CT-RCH-03). */
+export function SourcePageLink({ source }: { source: FieldSource }) {
+  const label = source.page ? `p. ${source.page}` : "document";
+  if (!source.file_available || source.document_id === null) return source.page ? <>{label}</> : null;
+  return (
+    <a href={`/api/bff/v1/documents/${source.document_id}/file${source.page ? `#page=${source.page}` : ""}`} target="_blank" rel="noopener">
+      {label}
+    </a>
+  );
+}
+
+/** Source d'une donnée de la fiche : document, page, date de vérification et niveau de preuve (RG-14, CT-RCH-03). */
+export function SourceLine({ source }: { source: FieldSource | undefined }) {
+  if (!source) return null;
+  return (
+    <p className="source-line small" aria-label={`Source : ${source.label}`}>
+      <span className="muted">Source :</span> {source.title ?? "aucune source exploitable"}
+      {(source.page || source.file_available) && (
+        <>
+          {" "}
+          · <SourcePageLink source={source} />
+        </>
+      )}{" "}
+      · <span className="muted">vérifié le</span> {source.verified_at} · <EvidenceBadge evidence={source.evidence} />
+    </p>
+  );
+}

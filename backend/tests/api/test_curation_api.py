@@ -202,6 +202,18 @@ def test_new_authorisation_full_circuit_ct_val_01_02(client: TestClient, documen
     assert sheet["spc"]["posology"] == payload["spc"]["posology"]
     assert client.get("/v1/search", params={"q": "PA-V-2027-0100"}).json()["hits"][0]["authorisation_id"] == ma_id
 
+    # CT-RCH-03 : chaque donnée cite son document et sa page ; le lien ouvre le document, avec date et niveau de preuve
+    sources = {f["field"]: f for f in sheet["provenance"]}
+    assert set(sources) == set(CRITICAL)
+    wp = sources["withdrawal_periods"]
+    assert (wp["document_id"], wp["page"], wp["file_available"]) == (document_id, 3, True)
+    assert sources["ma_number"]["page"] == 1
+    assert all(f["verified_at"] == sheet["regulation"]["last_verified_at"] for f in sheet["provenance"])
+    assert all(f["evidence"]["level"] == "A" for f in sheet["provenance"])
+    opened = client.get(f"/v1/documents/{document_id}/file")
+    assert opened.status_code == 200 and opened.content.startswith(b"%PDF")
+    assert opened.headers["content-disposition"].startswith("inline")
+
     # Le numéro est désormais pris : un doublon est refusé à la soumission (RG-01)
     dup = client.post(
         "/v1/curation/proposals", headers=as_user(A), json={"payload": payload, "provenance": provenance(document_id)}
@@ -383,3 +395,12 @@ def test_audit_chain_intact_after_workflow(client: TestClient) -> None:
 
     with session_factory()() as session:
         assert verify_chain(session) is None
+
+
+def test_only_documents_cited_by_a_published_sheet_are_public_ct_rch_03(client: TestClient) -> None:
+    uncited = upload(client, b"%PDF-1.7 brouillon non cite", title="Brouillon interne").json()["id"]
+    assert client.get(f"/v1/documents/{uncited}/file").status_code == 404
+    assert client.get("/v1/documents/999999/file").status_code == 404
+    seed = client.get("/v1/authorisations/amm-003").json()["provenance"]
+    assert {f["title"] for f in seed} == {seed[0]["title"]} and seed[0]["title"]  # source unique de la fiche
+    assert all(f["page"] is None and f["file_available"] is False for f in seed)  # jeu A10 : listes sans fichier

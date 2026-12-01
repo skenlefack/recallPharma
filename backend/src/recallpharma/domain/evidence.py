@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from enum import StrEnum
 
-from recallpharma.domain.model import Jurisdiction, MarketingAuthorisation, SourceNature
+from recallpharma.domain.model import Jurisdiction, MarketingAuthorisation, Source, SourceNature
 
 
 class EvidenceLevel(StrEnum):
@@ -59,6 +59,14 @@ def compute_evidence(ma: MarketingAuthorisation, jurisdiction: Jurisdiction, as_
     if ma.validations < 2:
         return _evidence(EvidenceLevel.B, "seconde validation")
     return _evidence(EvidenceLevel.A)
+
+
+def field_evidence(
+    ma: MarketingAuthorisation, jurisdiction: Jurisdiction, as_of: date, source: Source | None
+) -> Evidence:
+    """RG-14 « niveau de preuve de chaque donnée » : même calcul que pour la fiche, avec la source qui atteste
+    cette donnée (CT-RCH-03). Une donnée tirée d'un document déclaratif reste au niveau C."""
+    return compute_evidence(replace(ma, source=source), jurisdiction, as_of)
 
 
 def verification_mentions(ma: MarketingAuthorisation, jurisdiction: Jurisdiction, as_of: date) -> list[str]:

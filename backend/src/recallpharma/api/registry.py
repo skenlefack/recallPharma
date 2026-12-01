@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import Select, func, or_, select
+from fastapi.responses import FileResponse
+from sqlalchemy import Select, func, literal, literal_column, or_, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session, object_session
 
 from recallpharma.api import schemas as s
@@ -18,8 +21,11 @@ from recallpharma.db.parameters import effective_at
 from recallpharma.db.session import get_session
 from recallpharma.domain.batch import BatchRecall, check_batch
 from recallpharma.domain.categories import BY_CODE, CATEGORIES, Category
+from recallpharma.domain.curation import CRITICAL_FIELDS, ProposalState
 from recallpharma.domain.evaluation import Assessment, applies_in, assess
+from recallpharma.domain.evidence import field_evidence
 from recallpharma.domain.identifiers import normalise_ma_number
+from recallpharma.domain.model import Source, SourceNature
 from recallpharma.domain.parameters import Effective
 from recallpharma.domain.prohibitions import categories_for, check_use, restrictions_from
 from recallpharma.domain.search_filters import FAMILY_BY_CODE, STATUSES, families_present, family_of
@@ -357,7 +363,88 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
         )
         if row.source
         else None,
+        provenance=_provenance(db, row, day),
         alerts=[_alert_out(a) for a in alerts],
+    )
+
+
+def _provenance(db: Session, row: m.Authorisation, day: date) -> list[s.FieldSourceOut]:
+    """CT-RCH-03 : pour chaque donnée critique, le document et la page cités par la proposition publiée, sinon la
+    source de la fiche ; le niveau de preuve est calculé avec cette source (RG-14)."""
+    spc = row.spc_versions[-1] if row.spc_versions else None
+    proposal = db.get(m.Proposal, spc.proposal_id) if spc and spc.proposal_id else None
+    cited = proposal.provenance if proposal else {}
+    params = parameters(db, day)
+    ma, juris = mapping.authorisation(row), params.jurisdiction(mapping.jurisdiction(row.jurisdiction))
+    documents: dict[int, m.SourceDocument | None] = {}
+    out = []
+    for f in CRITICAL_FIELDS:
+        ref = cited.get(f.key) or {}
+        doc_id = ref.get("document_id") or row.source_document_id
+        if doc_id is not None and doc_id not in documents:
+            documents[doc_id] = db.get(m.SourceDocument, doc_id)
+        doc = documents.get(doc_id) if doc_id is not None else None
+        source = Source(SourceNature(doc.nature), doc.title, doc.document_date, doc.latest_edition) if doc else None
+        evidence = field_evidence(ma, juris, day, source)
+        out.append(
+            s.FieldSourceOut(
+                field=f.key,
+                label=f.label,
+                document_id=doc.id if doc else None,
+                title=doc.title if doc else None,
+                nature=doc.nature if doc else None,
+                document_date=doc.document_date if doc else None,
+                page=int(ref["page"]) if ref.get("page") else None,
+                zone=ref.get("zone"),
+                file_available=bool(doc and doc.storage_key),
+                verified_at=row.last_verified_at,
+                evidence=s.EvidenceOut(
+                    level=evidence.level.value, label=evidence.label, missing_for_a=evidence.missing_for_a
+                ),
+            )
+        )
+    return out
+
+
+def _cited_by_published(db: Session, document_id: int) -> bool:
+    """Un document s'ouvre au public s'il est la source d'une fiche publiée : AMM, donnée citée, rubrique de RCP."""
+    published = m.Authorisation.publication_state == ProposalState.PUBLISHED.value
+    if db.scalar(select(func.count()).where(published, m.Authorisation.source_document_id == document_id)):
+        return True
+    in_provenance = func.jsonb_path_exists(
+        m.Proposal.provenance,
+        literal_column("'$.*.document_id ? (@ == $d)'::jsonpath"),
+        literal({"d": document_id}, JSONB),
+    )
+    if db.scalar(select(func.count()).where(m.Proposal.state == ProposalState.PUBLISHED.value, in_provenance)):
+        return True
+    return bool(
+        db.scalar(
+            select(func.count())
+            .select_from(m.SpcSection)
+            .join(m.SpcVersion, m.SpcVersion.id == m.SpcSection.spc_version_id)
+            .join(m.Authorisation, m.Authorisation.id == m.SpcVersion.authorisation_id)
+            .where(published, m.SpcSection.source_document_id == document_id)
+        )
+    )
+
+
+@router.get("/documents/{document_id}/file", response_class=FileResponse)
+def public_document_file(db: DB, document_id: int) -> FileResponse:
+    """CT-RCH-03 : le document cité par une fiche publiée, ouvert dans le navigateur (lien « p. N » de la fiche).
+    Un document qui n'est la source d'aucune fiche publiée reste réservé au circuit de validation."""
+    doc = db.get(m.SourceDocument, document_id)
+    if doc is None or doc.storage_key is None or not _cited_by_published(db, document_id):
+        raise Problem(404, "not_found", "Document introuvable ou non cité par une fiche publiée")
+    path = Path(get_settings().storage_dir) / doc.storage_key
+    if not path.is_file():
+        raise Problem(404, "not_found", "Fichier absent du stockage")
+    return FileResponse(
+        path,
+        media_type=doc.media_type or "application/octet-stream",
+        filename=doc.filename or f"document-{doc.id}",
+        content_disposition_type="inline",
+        headers={"cache-control": "public, max-age=300", "x-content-type-options": "nosniff"},
     )
 
 

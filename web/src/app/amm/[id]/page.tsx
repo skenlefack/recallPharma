@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { AssessmentLine, Banners, NoticeBox, statusTone } from "@/components/regulatory";
+import { AssessmentLine, Banners, EvidenceBadge, NoticeBox, SourceLine, SourcePageLink, statusTone } from "@/components/regulatory";
 import { BatchCheckForm, ProposeUpdateButton, WithdrawalCalculator } from "@/components/SheetTools";
 import { ApiError, type ProductSheet, type Schemas, api, query } from "@/lib/api";
 
@@ -36,6 +36,7 @@ export default async function SheetPage({ params, searchParams }: Props) {
     ? await api<Schemas["SectionText"][]>(`/v1/authorisations/${encodeURIComponent(id)}/spc/sections`).catch(() => [])
     : [];
   const languages = [...new Set(sections.map((s) => s.language))];
+  const source = Object.fromEntries(sheet.provenance.map((f) => [f.field, f])); // CT-RCH-03
 
   return (
     <>
@@ -98,6 +99,7 @@ export default async function SheetPage({ params, searchParams }: Props) {
             <dt>Espèces cibles</dt>
             <dd>{(identity.target_species as string[]).join(", ")}</dd>
           </dl>
+          <SourceLine source={source.pharmaceutical_form} />
           <h3>Composition</h3>
           <div className="table-scroll">
             <table>
@@ -123,6 +125,7 @@ export default async function SheetPage({ params, searchParams }: Props) {
               </tbody>
             </table>
           </div>
+          <SourceLine source={source.components} />
         </div>
       </section>
 
@@ -146,6 +149,7 @@ export default async function SheetPage({ params, searchParams }: Props) {
               {assessment.expiry_is_computed && <span className="muted"> (calculée : octroi + durée légale)</span>}
             </dd>
           </dl>
+          <SourceLine source={source.holder} />
           <h3>Chronologie</h3>
           <div className="table-scroll">
             <table>
@@ -172,6 +176,7 @@ export default async function SheetPage({ params, searchParams }: Props) {
               </tbody>
             </table>
           </div>
+          <SourceLine source={source.events} />
         </div>
       </section>
 
@@ -190,6 +195,7 @@ export default async function SheetPage({ params, searchParams }: Props) {
                   <strong>Posologie :</strong> {spc.posology}
                 </p>
               )}
+              {spc.posology && <SourceLine source={source.posology} />}
               {spc.contraindications.length > 0 && (
                 <p>
                   <strong>Contre-indications :</strong> {spc.contraindications.join(" ; ")}
@@ -223,6 +229,7 @@ export default async function SheetPage({ params, searchParams }: Props) {
                   </tbody>
                 </table>
               </div>
+              <SourceLine source={source.withdrawal_periods} />
             </div>
             {spc.withdrawal_periods.length > 0 && <WithdrawalCalculator authorisationId={sheet.authorisation_id} periods={spc.withdrawal_periods} />}
             {languages.map((lang) => (
@@ -278,6 +285,38 @@ export default async function SheetPage({ params, searchParams }: Props) {
             <dt>Dernière vérification</dt>
             <dd>{String(regulation.last_verified_at)}</dd>
           </dl>
+          <h3>Source de chaque donnée</h3>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Donnée</th>
+                  <th>Document</th>
+                  <th>Page</th>
+                  <th>Vérifiée le</th>
+                  <th>Preuve</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sheet.provenance.map((f) => (
+                  <tr key={f.field}>
+                    <td>{f.label}</td>
+                    <td className="small">
+                      {f.title ?? "aucune source exploitable"}
+                      {f.nature && <span className="muted"> ({f.nature}, {f.document_date})</span>}
+                    </td>
+                    <td className="small">
+                      <SourcePageLink source={f} /> {!f.page && !f.file_available && <span className="muted">—</span>}
+                    </td>
+                    <td className="small">{f.verified_at}</td>
+                    <td>
+                      <EvidenceBadge evidence={f.evidence} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <p style={{ marginBottom: 0 }}>
             <ProposeUpdateButton authorisationId={sheet.authorisation_id} />
           </p>

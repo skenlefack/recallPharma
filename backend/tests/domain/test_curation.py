@@ -291,3 +291,20 @@ def test_write_scope_ct_adm_01() -> None:
     with pytest.raises(c.ScopeError) as e:
         c.check_scope(scoped, "PA", "PB")
     assert e.value.code == "out_of_scope" and e.value.jurisdiction == "PB" and e.value.actor_id == "a"
+
+
+def test_each_value_is_rated_with_the_source_that_attests_it_ct_rch_03() -> None:
+    from recallpharma.domain.evidence import field_evidence
+
+    j = Jurisdiction("PA", "Pays A", "pays", "UTC", 5)
+    official = Source(SourceNature.OFFICIAL, "Décision", date(2027, 6, 1), True)
+    declared = Source(SourceNature.DECLARATIVE, "RCP du titulaire", date(2027, 6, 1), True)
+    ma = MarketingAuthorisation(
+        id="amm-x", jurisdiction="PA", ma_number="PA-1", product_id="p", procedure="nationale",
+        grant_date=date(2023, 1, 1), expiry_date=None, expiry_is_computed=False,
+        source=official, validations=2, last_verified_at=date(2027, 8, 1),
+    )  # fmt: skip
+    day = date(2027, 9, 7)
+    assert field_evidence(ma, j, day, official).level is EvidenceLevel.A
+    assert field_evidence(ma, j, day, declared).level is EvidenceLevel.C
+    assert field_evidence(ma, j, day, None).level is EvidenceLevel.D

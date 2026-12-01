@@ -112,6 +112,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/{document_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public Document File
+         * @description CT-RCH-03 : le document cité par une fiche publiée, ouvert dans le navigateur (lien « p. N » de la fiche).
+         *     Un document qui n'est la source d'aucune fiche publiée reste réservé au circuit de validation.
+         */
+        get: operations["public_document_file_v1_documents__document_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/authorisations/{authorisation_id}/withdrawal-end": {
         parameters: {
             query?: never;
@@ -1784,6 +1805,36 @@ export interface components {
             /** Model Id */
             model_id: string | null;
         };
+        /**
+         * FieldSourceOut
+         * @description Source d'une donnée de la fiche (CT-RCH-03) : document, page, date de vérification et niveau de preuve.
+         */
+        FieldSourceOut: {
+            /** Field */
+            field: string;
+            /** Label */
+            label: string;
+            /** Document Id */
+            document_id: number | null;
+            /** Title */
+            title: string | null;
+            /** Nature */
+            nature: string | null;
+            /** Document Date */
+            document_date: string | null;
+            /** Page */
+            page: number | null;
+            /** Zone */
+            zone: string | null;
+            /** File Available */
+            file_available: boolean;
+            /**
+             * Verified At
+             * Format: date
+             */
+            verified_at: string;
+            evidence: components["schemas"]["EvidenceOut"];
+        };
         /** FirstValidationIn */
         FirstValidationIn: {
             /** Approve */
@@ -2294,6 +2345,11 @@ export interface components {
             /** Spc Notice */
             spc_notice: string | null;
             source: components["schemas"]["SourceOut"] | null;
+            /**
+             * Provenance
+             * @default []
+             */
+            provenance: components["schemas"]["FieldSourceOut"][];
             /** Alerts */
             alerts: components["schemas"]["AlertOut"][];
         };
@@ -3015,6 +3071,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProductSheet"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    public_document_file_v1_documents__document_id__file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

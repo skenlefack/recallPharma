@@ -369,6 +369,42 @@
         }
       }
     },
+    "/v1/documents/{document_id}/file": {
+      "get": {
+        "tags": [
+          "registre"
+        ],
+        "summary": "Public Document File",
+        "description": "CT-RCH-03 : le document cité par une fiche publiée, ouvert dans le navigateur (lien « p. N » de la fiche).\nUn document qui n'est la source d'aucune fiche publiée reste réservé au circuit de validation.",
+        "operationId": "public_document_file_v1_documents__document_id__file_get",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/authorisations/{authorisation_id}/withdrawal-end": {
       "post": {
         "tags": [
@@ -7042,6 +7078,113 @@
         ],
         "title": "FeedbackRow"
       },
+      "FieldSourceOut": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "nature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nature"
+          },
+          "document_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Date"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          },
+          "file_available": {
+            "type": "boolean",
+            "title": "File Available"
+          },
+          "verified_at": {
+            "type": "string",
+            "format": "date",
+            "title": "Verified At"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/EvidenceOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "label",
+          "document_id",
+          "title",
+          "nature",
+          "document_date",
+          "page",
+          "zone",
+          "file_available",
+          "verified_at",
+          "evidence"
+        ],
+        "title": "FieldSourceOut",
+        "description": "Source d'une donnée de la fiche (CT-RCH-03) : document, page, date de vérification et niveau de preuve."
+      },
       "FirstValidationIn": {
         "properties": {
           "approve": {
@@ -8521,6 +8664,14 @@
                 "type": "null"
               }
             ]
+          },
+          "provenance": {
+            "items": {
+              "$ref": "#/components/schemas/FieldSourceOut"
+            },
+            "type": "array",
+            "title": "Provenance",
+            "default": []
           },
           "alerts": {
             "items": {

@@ -135,6 +135,22 @@ class SourceOut(BaseModel):
     latest_edition: bool
 
 
+class FieldSourceOut(BaseModel):
+    """Source d'une donnée de la fiche (CT-RCH-03) : document, page, date de vérification et niveau de preuve."""
+
+    field: str
+    label: str
+    document_id: int | None
+    title: str | None
+    nature: str | None
+    document_date: date | None
+    page: int | None
+    zone: str | None
+    file_available: bool  # le document déposé s'ouvre à la page citée
+    verified_at: date
+    evidence: EvidenceOut
+
+
 class AlertOut(BaseModel):
     id: str
     type: str
@@ -163,6 +179,7 @@ class ProductSheet(BaseModel):
     spc: SpcOut | None
     spc_notice: str | None  # RG-06
     source: SourceOut | None
+    provenance: list[FieldSourceOut] = []  # une entrée par donnée critique (RG-09, RG-14)
     alerts: list[AlertOut]
 
 
