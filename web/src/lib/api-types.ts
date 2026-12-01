@@ -826,6 +826,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Audit Export
+         * @description Export CSV (EXF-ADM-03), avec les empreintes : le contrôle de la chaîne peut être refait hors de l'outil.
+         */
+        get: operations["audit_export_v1_admin_audit_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/audit/integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Audit Integrity
+         * @description Contrôle de la chaîne (ENF-SEC-03) : chaque empreinte est recalculée depuis le premier maillon.
+         */
+        get: operations["audit_integrity_v1_admin_audit_integrity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/mfa": {
         parameters: {
             query?: never;
@@ -1221,6 +1261,8 @@ export interface components {
              * @default []
              */
             jurisdictions: string[];
+            /** Reason */
+            reason?: string | null;
         };
         /** AccountOut */
         AccountOut: {
@@ -1247,6 +1289,11 @@ export interface components {
         };
         /** ActiveIn */
         ActiveIn: {
+            /**
+             * Reason
+             * @description Motif, inscrit au journal (RG-33)
+             */
+            reason: string;
             /** Active */
             active: boolean;
         };
@@ -1280,6 +1327,8 @@ export interface components {
             text: string;
             /** Published At */
             published_at?: string | null;
+            /** Reason */
+            reason?: string | null;
         };
         /** AlertOut */
         AlertOut: {
@@ -1894,6 +1943,20 @@ export interface components {
             /** Issues */
             issues: number;
         };
+        /** IntegrityOut */
+        IntegrityOut: {
+            /** Intact */
+            intact: boolean;
+            /** Events */
+            events: number;
+            /** First Broken Seq */
+            first_broken_seq: number | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+        };
         /** IssueOut */
         IssueOut: {
             /** Field */
@@ -2429,6 +2492,14 @@ export interface components {
              */
             updated_at: string;
         };
+        /** ReasonIn */
+        ReasonIn: {
+            /**
+             * Reason
+             * @description Motif, inscrit au journal (RG-33)
+             */
+            reason: string;
+        };
         /** RefineIn */
         RefineIn: {
             /** Form */
@@ -2443,11 +2514,21 @@ export interface components {
         };
         /** RolesIn */
         RolesIn: {
+            /**
+             * Reason
+             * @description Motif, inscrit au journal (RG-33)
+             */
+            reason: string;
             /** Roles */
             roles: string[];
         };
         /** ScopeIn */
         ScopeIn: {
+            /**
+             * Reason
+             * @description Motif, inscrit au journal (RG-33)
+             */
+            reason: string;
             /**
              * Jurisdictions
              * @description Juridictions couvertes ; liste vide = toutes
@@ -4274,7 +4355,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4308,7 +4393,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4585,7 +4674,10 @@ export interface operations {
             query?: {
                 before?: number | null;
                 object_type?: string | null;
+                object_id?: string | null;
                 who?: string | null;
+                since?: string | null;
+                until?: string | null;
                 limit?: number;
             };
             header?: {
@@ -4604,6 +4696,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    audit_export_v1_admin_audit_export_get: {
+        parameters: {
+            query?: {
+                object_type?: string | null;
+                object_id?: string | null;
+                who?: string | null;
+                since?: string | null;
+                until?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    audit_integrity_v1_admin_audit_integrity_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrityOut"];
                 };
             };
             /** @description Validation Error */

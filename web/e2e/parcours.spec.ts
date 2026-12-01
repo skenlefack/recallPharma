@@ -382,8 +382,9 @@ test("paramètres : un texte de bandeau change sans livraison de code, après ap
   await expect(page.locator("tr", { hasText: text })).toContainText("approuvé");
 });
 
-test("comptes : le périmètre d'écriture se limite à une juridiction, puis revient à toutes (CT-ADM-01)", async ({ page }) => {
+test("comptes et journal : changement de périmètre motivé, retrouvé au journal et à l'export (CT-ADM-01, CT-ADM-03)", async ({ page }) => {
   test.setTimeout(90_000);
+  const reason = `Parcours e2e ${Date.now()}`;
   await login(page, "cpt-09");
   await page.goto("/admin/comptes");
   const row = page.locator("tr", { hasText: "cpt-08" });
@@ -392,14 +393,30 @@ test("comptes : le périmètre d'écriture se limite à une juridiction, puis re
 
   await row.getByRole("button", { name: /Modifier les rôles et le périmètre/ }).click();
   await scope.getByText(/\(PA\)/).click(); // pastille : la case elle-même est masquée
+  await expect(scope.getByRole("button", { name: "Enregistrer" })).toBeDisabled(); // sans motif (RG-33)
+  await scope.getByRole("textbox", { name: /Motif/ }).fill(reason);
   await scope.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByRole("status")).toContainText("Rôles et périmètre de");
   await expect(scope).toHaveText("PA");
 
   await row.getByRole("button", { name: /Modifier les rôles et le périmètre/ }).click();
   await scope.getByText(/\(PA\)/).click();
+  await scope.getByRole("textbox", { name: /Motif/ }).fill(`${reason} (retour)`);
   await scope.getByRole("button", { name: "Enregistrer" }).click();
   await expect(scope).toHaveText("Toutes");
+
+  await page.goto("/admin/journal");
+  await expect(page.getByText("Chaîne intacte")).toBeVisible();
+  await page.getByLabel("Identifiant de l'objet").fill("cpt-08");
+  await page.getByRole("button", { name: "Filtrer" }).click();
+  const entry = page.locator("tr", { hasText: `Motif : ${reason}` }).first();
+  await expect(entry).toContainText("Périmètre modifié");
+  await expect(entry).toContainText("cpt-09");
+  const href = await page.getByRole("link", { name: "Exporter (CSV)" }).getAttribute("href");
+  expect(href).toContain("object_id=cpt-08");
+  const csv = await page.request.get(href!);
+  expect(csv.headers()["content-type"]).toContain("text/csv");
+  expect(await csv.text()).toContain(reason);
 });
 
 /** Code TOTP (RFC 6238, SHA-1, 6 chiffres, 30 s) calculé comme une application d'authentification. */

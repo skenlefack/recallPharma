@@ -91,7 +91,11 @@ def test_scoped_validator_cannot_write_outside_ct_adm_01(client: TestClient, sco
     )
 
     # Alerte sur le Pays B par un évaluateur limité au Pays A : refusée aussi.
-    client.put(f"/v1/admin/accounts/{PV}/jurisdictions", headers=as_user(FUNCTIONAL), json={"jurisdictions": ["PA"]})
+    client.put(
+        f"/v1/admin/accounts/{PV}/jurisdictions",
+        headers=as_user(FUNCTIONAL),
+        json={"jurisdictions": ["PA"], "reason": "test du journal"},
+    )
     alert = {
         "type": "information de sécurité",
         "level": "gris",
@@ -99,7 +103,11 @@ def test_scoped_validator_cannot_write_outside_ct_adm_01(client: TestClient, sco
         "text": "Alerte fictive.",
     }
     assert client.post("/v1/admin/alerts", headers=as_user(PV), json=alert).status_code == 403
-    client.put(f"/v1/admin/accounts/{PV}/jurisdictions", headers=as_user(FUNCTIONAL), json={"jurisdictions": []})
+    client.put(
+        f"/v1/admin/accounts/{PV}/jurisdictions",
+        headers=as_user(FUNCTIONAL),
+        json={"jurisdictions": [], "reason": "test du journal"},
+    )
 
     # Chaque refus est au journal, bien que la transaction de la requête ait été annulée.
     logged = refusals(client, scoped)
@@ -113,10 +121,16 @@ def test_scoped_validator_cannot_write_outside_ct_adm_01(client: TestClient, sco
 
 def test_scope_change_is_audited_and_takes_effect(client: TestClient, scoped: str) -> None:
     pb = {**new_payload(), "jurisdiction": "PB", "ma_number": "PB-V-2027-0300"}
-    r = client.put(f"/v1/admin/accounts/{scoped}/jurisdictions", headers=as_user(A), json={"jurisdictions": []})
+    r = client.put(
+        f"/v1/admin/accounts/{scoped}/jurisdictions",
+        headers=as_user(A),
+        json={"jurisdictions": [], "reason": "test du journal"},
+    )
     assert r.status_code == 403
     r = client.put(
-        f"/v1/admin/accounts/{scoped}/jurisdictions", headers=as_user(FUNCTIONAL), json={"jurisdictions": ["PA", "PB"]}
+        f"/v1/admin/accounts/{scoped}/jurisdictions",
+        headers=as_user(FUNCTIONAL),
+        json={"jurisdictions": ["PA", "PB"], "reason": "test du journal"},
     )
     assert r.json()["jurisdictions"] == ["PA", "PB"]
     assert (

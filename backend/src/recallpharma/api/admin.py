@@ -6,10 +6,13 @@ les alertes. Chaque écriture est tracée dans le journal chaîné (RG-33).
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+import csv
+import io
+import json
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -162,17 +165,26 @@ class AccountIn(BaseModel):
     display_name: str = Field(min_length=2, max_length=120)
     roles: list[str] = Field(min_length=1)
     jurisdictions: list[str] = Field([], max_length=20)
+    reason: str | None = Field(None, max_length=500)
 
 
-class RolesIn(BaseModel):
+# RG-33 : toute modification d'un compte existant est motivée ; le motif est inscrit au journal.
+Reason = Annotated[str, Field(min_length=5, max_length=500, description="Motif, inscrit au journal (RG-33)")]
+
+
+class ReasonIn(BaseModel):
+    reason: Reason
+
+
+class RolesIn(ReasonIn):
     roles: list[str] = Field(min_length=1)
 
 
-class ScopeIn(BaseModel):
+class ScopeIn(ReasonIn):
     jurisdictions: list[str] = Field(max_length=20, description="Juridictions couvertes ; liste vide = toutes")
 
 
-class ActiveIn(BaseModel):
+class ActiveIn(ReasonIn):
     active: bool
 
 
@@ -268,6 +280,7 @@ def create_account(db: DB, actor: ActorDep, directory: DirectoryDep, body: Accou
         object_type="account",
         object_id=account.id,
         after={"login": login, "roles": roles, "jurisdictions": scope},
+        reason=body.reason,
     )
     return CreatedAccount(**_account_out(account).model_dump(), temporary_password=password)
 
@@ -288,6 +301,7 @@ def set_roles(db: DB, actor: ActorDep, directory: DirectoryDep, account_id: str,
         object_id=account.id,
         before={"roles": sorted(account.roles)},
         after={"roles": roles},
+        reason=body.reason,
     )
     account.roles = roles
     return _account_out(account)
@@ -307,6 +321,7 @@ def set_jurisdictions(db: DB, actor: ActorDep, account_id: str, body: ScopeIn) -
         object_id=account.id,
         before={"jurisdictions": sorted(account.jurisdictions)},
         after={"jurisdictions": scope},
+        reason=body.reason,
     )
     account.jurisdictions = scope
     return _account_out(account, _mfa_enabled(db))
@@ -327,23 +342,31 @@ def set_active(db: DB, actor: ActorDep, directory: DirectoryDep, account_id: str
         object_id=account.id,
         before={"active": account.active},
         after={"active": body.active},
+        reason=body.reason,
     )
     account.active = body.active
     return _account_out(account)
 
 
 @router.post("/accounts/{account_id}/password-reset", response_model=PasswordOut)
-def reset_password(db: DB, actor: ActorDep, directory: DirectoryDep, account_id: str) -> PasswordOut:
+def reset_password(db: DB, actor: ActorDep, directory: DirectoryDep, account_id: str, body: ReasonIn) -> PasswordOut:
     _require(actor, ACCOUNT_MANAGERS)
     account = _account(db, account_id)
     password = temporary_password()
     _directory(directory.reset_password, account.login, password)
-    record(db, actor=actor.id, action="account.password_reset", object_type="account", object_id=account.id)
+    record(
+        db,
+        actor=actor.id,
+        action="account.password_reset",
+        object_type="account",
+        object_id=account.id,
+        reason=body.reason,
+    )
     return PasswordOut(temporary_password=password)
 
 
 @router.post("/accounts/{account_id}/mfa-reset", response_model=AccountOut)
-def reset_mfa(db: DB, actor: ActorDep, account_id: str) -> AccountOut:
+def reset_mfa(db: DB, actor: ActorDep, account_id: str, body: ReasonIn) -> AccountOut:
     """Téléphone perdu : la double authentification est retirée, l'utilisateur la réactive à la connexion suivante."""
     _require(actor, ACCOUNT_MANAGERS)
     account = _account(db, account_id)
@@ -351,7 +374,16 @@ def reset_mfa(db: DB, actor: ActorDep, account_id: str) -> AccountOut:
     if row is None:
         raise Problem(409, "mfa_disabled", "Double authentification non activée pour ce compte")
     db.delete(row)
-    record(db, actor=actor.id, action="mfa.reset", object_type="account", object_id=account.id)
+    record(
+        db,
+        actor=actor.id,
+        action="mfa.reset",
+        object_type="account",
+        object_id=account.id,
+        before={"mfa_enabled": True},
+        after={"mfa_enabled": False},
+        reason=body.reason,
+    )
     return _account_out(account)
 
 
@@ -428,6 +460,7 @@ class AlertIn(BaseModel):
     unlisted_product: str | None = None
     text: str = Field(min_length=10, max_length=2000)
     published_at: date | None = None
+    reason: str | None = Field(None, max_length=500)
 
 
 class CloseIn(BaseModel):
@@ -494,6 +527,7 @@ def create_alert(db: DB, actor: ActorDep, body: AlertIn) -> AlertRow:
         object_type="alert",
         object_id=alert.id,
         after=_alert_row(alert).model_dump(mode="json"),
+        reason=body.reason,
     )
     return _alert_row(alert)
 
@@ -514,6 +548,7 @@ def close_alert(db: DB, actor: ActorDep, alert_id: str, body: CloseIn) -> AlertR
         action="alert.closed",
         object_type="alert",
         object_id=alert.id,
+        before={"closed_at": None},
         after={"closed_at": alert.closed_at.isoformat()},
         reason=body.reason,
     )
@@ -730,40 +765,114 @@ class AuditPage(BaseModel):
     next_before: int | None  # pagination : passer ce numéro en `before`
 
 
+def _audit_filters(
+    stmt: Any,
+    object_type: str | None,
+    object_id: str | None,
+    who: str | None,
+    since: date | None,
+    until: date | None,
+) -> Any:
+    """Recherche par objet, auteur et période (EXF-ADM-03) ; les bornes de dates sont incluses, en UTC."""
+    if object_type:
+        stmt = stmt.where(m.AuditEvent.object_type == object_type)
+    if object_id:
+        stmt = stmt.where(m.AuditEvent.object_id == object_id)
+    if who:
+        stmt = stmt.where(m.AuditEvent.actor == who)
+    if since:
+        stmt = stmt.where(m.AuditEvent.created_at >= datetime.combine(since, time(), UTC))
+    if until:
+        stmt = stmt.where(m.AuditEvent.created_at < datetime.combine(until + timedelta(days=1), time(), UTC))
+    return stmt
+
+
+def _audit_row(e: m.AuditEvent) -> AuditRow:
+    return AuditRow(
+        seq=e.seq,
+        actor=e.actor,
+        action=e.action,
+        object_type=e.object_type,
+        object_id=e.object_id,
+        before=e.before,
+        after=e.after,
+        reason=e.reason,
+        created_at=e.created_at,
+    )
+
+
 @router.get("/audit", response_model=AuditPage)
 def audit(
     db: DB,
     actor: ActorDep,
     before: int | None = None,
     object_type: str | None = None,
+    object_id: str | None = None,
     who: str | None = None,
+    since: date | None = None,
+    until: date | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> AuditPage:
     _require(actor, READERS)
     stmt = select(m.AuditEvent).order_by(m.AuditEvent.seq.desc()).limit(limit + 1)
     if before is not None:
         stmt = stmt.where(m.AuditEvent.seq < before)
-    if object_type:
-        stmt = stmt.where(m.AuditEvent.object_type == object_type)
-    if who:
-        stmt = stmt.where(m.AuditEvent.actor == who)
-    rows = list(db.scalars(stmt))
+    rows = list(db.scalars(_audit_filters(stmt, object_type, object_id, who, since, until)))
     more = len(rows) > limit
     rows = rows[:limit]
-    return AuditPage(
-        events=[
-            AuditRow(
-                seq=e.seq,
-                actor=e.actor,
-                action=e.action,
-                object_type=e.object_type,
-                object_id=e.object_id,
-                before=e.before,
-                after=e.after,
-                reason=e.reason,
-                created_at=e.created_at,
-            )
-            for e in rows
-        ],
-        next_before=rows[-1].seq if more and rows else None,
+    return AuditPage(events=[_audit_row(e) for e in rows], next_before=rows[-1].seq if more and rows else None)
+
+
+AUDIT_COLUMNS = ["seq", "created_at", "actor", "action", "object_type", "object_id", "before", "after", "reason"]
+
+
+@router.get("/audit/export", response_class=Response, responses={200: {"content": {"text/csv": {}}}})
+def audit_export(
+    db: DB,
+    actor: ActorDep,
+    object_type: str | None = None,
+    object_id: str | None = None,
+    who: str | None = None,
+    since: date | None = None,
+    until: date | None = None,
+) -> Response:
+    """Export CSV (EXF-ADM-03), avec les empreintes : le contrôle de la chaîne peut être refait hors de l'outil."""
+    _require(actor, READERS)
+    stmt = _audit_filters(select(m.AuditEvent).order_by(m.AuditEvent.seq), object_type, object_id, who, since, until)
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter=";", lineterminator="\r\n")
+    writer.writerow([*AUDIT_COLUMNS, "prev_hash", "hash"])
+    for e in db.scalars(stmt):
+        row = _audit_row(e).model_dump(mode="json")
+        writer.writerow(
+            [
+                json.dumps(row[k], ensure_ascii=False) if k in ("before", "after") and row[k] else row[k] or ""
+                for k in AUDIT_COLUMNS
+            ]
+            + [e.prev_hash, e.hash]
+        )
+    return Response(
+        "\ufeff" + out.getvalue(),  # BOM : accents lus correctement par les tableurs
+        media_type="text/csv; charset=utf-8",
+        headers={"content-disposition": f'attachment; filename="journal-audit-{today().isoformat()}.csv"'},
+    )
+
+
+class IntegrityOut(BaseModel):
+    intact: bool
+    events: int
+    first_broken_seq: int | None  # premier maillon dont le contenu ou le chaînage ne correspond plus à son empreinte
+    checked_at: datetime
+
+
+@router.get("/audit/integrity", response_model=IntegrityOut)
+def audit_integrity(db: DB, actor: ActorDep) -> IntegrityOut:
+    """Contrôle de la chaîne (ENF-SEC-03) : chaque empreinte est recalculée depuis le premier maillon."""
+    _require(actor, READERS)
+    broken = verify_chain(db)
+    return IntegrityOut(
+        intact=broken is None,
+        events=db.scalar(select(func.count()).select_from(m.AuditEvent)) or 0,
+        first_broken_seq=broken,
+        checked_at=datetime.now(UTC),
     )

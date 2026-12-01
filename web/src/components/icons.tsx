@@ -290,3 +290,9 @@ export const ArrowUpIcon = (p: Props) => (
     <path d="M12 19V5M6 11l6-6 6 6" />
   </Svg>
 );
+
+export const DownloadIcon = (p: Props) => (
+  <Svg {...p}>
+    <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+  </Svg>
+);

@@ -39,10 +39,10 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
       headers: { "content-type": type, "cache-control": "no-cache, no-transform", "x-accel-buffering": "no" },
     });
   }
-  return new NextResponse(res.status === 204 ? null : await res.arrayBuffer(), {
-    status: res.status,
-    headers: { "content-type": type },
-  });
+  const out = new Headers({ "content-type": type });
+  const disposition = res.headers.get("content-disposition"); // exports téléchargés (journal d'audit)
+  if (disposition) out.set("content-disposition", disposition);
+  return new NextResponse(res.status === 204 ? null : await res.arrayBuffer(), { status: res.status, headers: out });
 }
 
 export { proxy as DELETE, proxy as GET, proxy as POST, proxy as PUT };

@@ -54,16 +54,30 @@ def test_account_lifecycle_is_audited(client: TestClient, directory: MemoryDirec
     assert client.post("/v1/admin/accounts", headers=as_user(TECH), json=body).status_code == 409
 
     aid = created["id"]
-    r = client.put(f"/v1/admin/accounts/{aid}/roles", headers=as_user(FUNCTIONAL), json={"roles": ["Auditeur"]})
+    r = client.put(
+        f"/v1/admin/accounts/{aid}/roles",
+        headers=as_user(FUNCTIONAL),
+        json={"roles": ["Auditeur"], "reason": "test du journal"},
+    )
     assert r.json()["roles"] == ["Auditeur"]
     assert directory.users["nouvel.agent@exemple.fr"]["roles"] == ["Auditeur"]
-    bad = client.put(f"/v1/admin/accounts/{aid}/roles", headers=as_user(FUNCTIONAL), json={"roles": ["Roi"]})
+    bad = client.put(
+        f"/v1/admin/accounts/{aid}/roles",
+        headers=as_user(FUNCTIONAL),
+        json={"roles": ["Roi"], "reason": "test du journal"},
+    )
     assert bad.status_code == 422
 
-    r = client.post(f"/v1/admin/accounts/{aid}/active", headers=as_user(FUNCTIONAL), json={"active": False})
+    r = client.post(
+        f"/v1/admin/accounts/{aid}/active",
+        headers=as_user(FUNCTIONAL),
+        json={"active": False, "reason": "test du journal"},
+    )
     assert r.json()["active"] is False
     assert directory.users["nouvel.agent@exemple.fr"]["enabled"] is False
-    r = client.post(f"/v1/admin/accounts/{aid}/password-reset", headers=as_user(TECH))
+    r = client.post(
+        f"/v1/admin/accounts/{aid}/password-reset", headers=as_user(TECH), json={"reason": "test du journal"}
+    )
     assert r.json()["temporary_password"] == directory.users["nouvel.agent@exemple.fr"]["password"]
 
     actions = [
@@ -76,9 +90,15 @@ def test_account_lifecycle_is_audited(client: TestClient, directory: MemoryDirec
 
 
 def test_admin_cannot_lock_themself_out(client: TestClient, directory: MemoryDirectory) -> None:
-    r = client.post(f"/v1/admin/accounts/{TECH}/active", headers=as_user(TECH), json={"active": False})
+    r = client.post(
+        f"/v1/admin/accounts/{TECH}/active", headers=as_user(TECH), json={"active": False, "reason": "test du journal"}
+    )
     assert r.status_code == 409
-    r = client.put(f"/v1/admin/accounts/{TECH}/roles", headers=as_user(TECH), json={"roles": ["Auditeur"]})
+    r = client.put(
+        f"/v1/admin/accounts/{TECH}/roles",
+        headers=as_user(TECH),
+        json={"roles": ["Auditeur"], "reason": "test du journal"},
+    )
     assert r.status_code == 409
 
 

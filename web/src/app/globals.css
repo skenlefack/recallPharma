@@ -4229,6 +4229,44 @@ a.admin-kpi:hover::after {
   background: var(--red-bg);
   border: 1px solid var(--red-border);
 }
+.admin-integrity > span {
+  display: flex;
+  flex-direction: column;
+}
+.admin-integrity-detail {
+  font-size: 0.75rem;
+  font-weight: 500;
+  opacity: 0.85;
+}
+.admin-table tr.broken td {
+  background: var(--red-bg);
+}
+.admin-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.admin-journal-filters > .admin-btn.primary:last-child {
+  margin-left: 0;
+}
+.admin-journal-filters > a.admin-btn {
+  margin-left: auto;
+}
+@media (max-width: 640px) {
+  .admin-journal-filters > .admin-input,
+  .admin-journal-filters > .admin-select {
+    flex: 1 1 100%;
+  }
+  .admin-date {
+    flex: 1 1 calc(50% - 5px);
+  }
+  .admin-date .admin-input {
+    flex: 1;
+    min-width: 0;
+  }
+}
 .admin-diff summary {
   cursor: pointer;
   font-size: 0.8rem;
@@ -4251,9 +4289,10 @@ a.admin-kpi:hover::after {
 }
 @media (max-width: 1000px) {
   .admin {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr); /* le menu défile, il n'élargit pas la page */
   }
   .admin-side {
+    min-width: 0;
     position: static;
     height: auto;
     padding: 18px 16px;
@@ -4855,4 +4894,17 @@ a.admin-kpi:hover::after {
   gap: 4px 6px;
   margin: 8px 0 12px;
   overflow-wrap: anywhere;
+}
+.admin-confirm-row td {
+  background: var(--surface-2);
+}
+.admin-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.admin-confirm input {
+  flex: 1 1 240px;
+  height: 38px;
 }

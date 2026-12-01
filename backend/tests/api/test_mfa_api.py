@@ -64,8 +64,13 @@ def test_lock_after_failures_and_admin_reset(client: TestClient) -> None:
     locked = client.post("/v1/me/mfa/verify", headers=as_user(USER), json={"code": good})
     assert locked.status_code == 429
 
-    assert client.post(f"/v1/admin/accounts/{USER}/mfa-reset", headers=as_user("cpt-11")).status_code == 403
-    r = client.post(f"/v1/admin/accounts/{USER}/mfa-reset", headers=as_user(ADMIN))
+    assert (
+        client.post(
+            f"/v1/admin/accounts/{USER}/mfa-reset", headers=as_user("cpt-11"), json={"reason": "test du journal"}
+        ).status_code
+        == 403
+    )
+    r = client.post(f"/v1/admin/accounts/{USER}/mfa-reset", headers=as_user(ADMIN), json={"reason": "test du journal"})
     assert r.status_code == 200 and r.json()["mfa_enabled"] is False
     assert client.get("/v1/me", headers=as_user(USER)).json()["mfa_enabled"] is False
     actions = [e["action"] for e in client.get("/v1/admin/audit", headers=as_user(ADMIN)).json()["events"]]
