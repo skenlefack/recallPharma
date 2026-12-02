@@ -2443,6 +2443,11 @@ export interface components {
             /** Components */
             components: components["schemas"]["ComponentOut"][];
             jurisdiction: components["schemas"]["JurisdictionOut"];
+            /**
+             * Valid In
+             * @default []
+             */
+            valid_in: components["schemas"]["JurisdictionOut"][];
             /** Regulation */
             regulation: {
                 [key: string]: string | number | boolean | null;

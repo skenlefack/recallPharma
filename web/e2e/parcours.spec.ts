@@ -97,6 +97,20 @@ test("recherche filtrée : Pays A, bovins, injectables, AMM valides, sans texte 
   await expect(page.getByText("· bovins · injectables · AMM valide · valables en Pays A")).toBeVisible();
 });
 
+test("AMM communautaire : valable dans chaque État membre de la Communauté C, et nulle part ailleurs (CT-REF-06)", async ({ page }) => {
+  await page.goto("/amm/amm-049?as_of=2027-09-07");
+  const validIn = page.locator("#reglementation dt", { hasText: "Valable dans" }).locator("xpath=following-sibling::dd[1]");
+  await expect(validIn).toContainText("État C1, État C2");
+  await expect(validIn).toContainText("valable dans chacun de ses États membres");
+
+  for (const [code, valid] of [["C1", true], ["C2", true], ["PA", false]] as const) {
+    await page.goto(`/?q=CC-V-2023-0001&jurisdiction=${code}&as_of=2027-09-07`);
+    const notice = page.getByText("Non vérifié comme autorisé dans cette juridiction").first();
+    if (valid) await expect(notice).toHaveCount(0);
+    else await expect(notice).toBeVisible();
+  }
+});
+
 test("fiche : un usage interdit par le RCP s'annonce en rouge, sans date calculée (RG-17)", async ({ page }) => {
   await page.goto("/amm/amm-006");
   const calc = card(page, "Calculer la fin du délai d'attente");

@@ -308,3 +308,13 @@ def test_each_value_is_rated_with_the_source_that_attests_it_ct_rch_03() -> None
     assert field_evidence(ma, j, day, official).level is EvidenceLevel.A
     assert field_evidence(ma, j, day, declared).level is EvidenceLevel.C
     assert field_evidence(ma, j, day, None).level is EvidenceLevel.D
+
+
+def test_procedure_matches_the_kind_of_jurisdiction_rg_05() -> None:
+    from recallpharma.domain.curation import procedure_issue
+
+    assert procedure_issue("communautaire", "communauté") is None
+    assert procedure_issue("nationale", "pays") is None
+    assert procedure_issue(None, "pays") is None  # nationale par défaut
+    mismatch = [procedure_issue("communautaire", "pays"), procedure_issue("nationale", "communauté")]
+    assert all(i is not None and i.code == "procedure_mismatch" for i in mismatch)

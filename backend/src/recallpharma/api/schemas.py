@@ -184,6 +184,7 @@ class ProductSheet(BaseModel):
     identity: dict[str, str | list[str] | None]
     components: list[ComponentOut]
     jurisdiction: JurisdictionOut
+    valid_in: list[JurisdictionOut] = []  # RG-05 : la juridiction d'une AMM nationale, les membres d'une communautaire
     regulation: dict[str, str | int | bool | date | None]
     events: list[EventOut]
     assessment: AssessmentOut

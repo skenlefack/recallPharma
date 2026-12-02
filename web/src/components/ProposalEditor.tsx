@@ -99,7 +99,14 @@ export function ProposalEditor(props: Props) {
         <div className="grid2">
           <label className="field">
             Juridiction
-            <select value={p.jurisdiction} onChange={(e) => set({ jurisdiction: e.target.value })}>
+            <select
+              value={p.jurisdiction}
+              onChange={(e) => {
+                // RG-05 : une communauté délivre des AMM communautaires, un pays des AMM nationales.
+                const kind = props.jurisdictions.find((j) => j.code === e.target.value)?.kind;
+                set({ jurisdiction: e.target.value, procedure: kind === "communauté" ? "communautaire" : "nationale" });
+              }}
+            >
               {props.jurisdictions.map((j) => (
                 <option key={j.code} value={j.code}>
                   {j.name}

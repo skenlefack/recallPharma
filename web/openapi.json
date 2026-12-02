@@ -9047,6 +9047,14 @@
           "jurisdiction": {
             "$ref": "#/components/schemas/JurisdictionOut"
           },
+          "valid_in": {
+            "items": {
+              "$ref": "#/components/schemas/JurisdictionOut"
+            },
+            "type": "array",
+            "title": "Valid In",
+            "default": []
+          },
           "regulation": {
             "additionalProperties": {
               "anyOf": [

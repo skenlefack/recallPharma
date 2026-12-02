@@ -334,6 +334,11 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
             for c in p.components
         ],
         jurisdiction=s.JurisdictionOut(code=j.code, name=j.name, kind=j.kind, timezone=j.timezone, members=j.members),
+        valid_in=[
+            s.JurisdictionOut(code=x.code, name=x.name, kind=x.kind, timezone=x.timezone, members=x.members)
+            for x in db.scalars(select(m.Jurisdiction).order_by(m.Jurisdiction.code))
+            if applies_in(mapping.jurisdiction(j), x.code) and x.kind != "communauté"
+        ],
         regulation={
             "ma_number": attrs["ma_number"],
             "procedure": attrs["procedure"],

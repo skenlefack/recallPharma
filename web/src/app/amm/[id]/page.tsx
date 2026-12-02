@@ -144,6 +144,13 @@ export default async function SheetPage({ params, searchParams }: Props) {
           <dl className="kv">
             <dt>Procédure</dt>
             <dd>{String(regulation.procedure)}</dd>
+            <dt>Valable dans</dt>
+            <dd>
+              {sheet.valid_in.map((j) => j.name).join(", ")}
+              {sheet.jurisdiction.kind === "communauté" && (
+                <span className="muted"> (AMM de la {sheet.jurisdiction.name}, valable dans chacun de ses États membres)</span>
+              )}
+            </dd>
             <dt>Titulaire</dt>
             <dd>{String(regulation.holder)}</dd>
             <dt>Fabricant</dt>

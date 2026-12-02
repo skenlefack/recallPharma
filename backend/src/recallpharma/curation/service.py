@@ -236,6 +236,9 @@ def submit(session: Session, actor: c.Actor, proposal_id: int) -> m.Proposal:
     )
     if duplicate:
         issues.append(c.Issue("ma_number", "duplicate", "Une AMM porte déjà ce numéro dans cette juridiction (RG-01)"))
+    juris = session.get(m.Jurisdiction, p.payload.get("jurisdiction") or "")
+    if (mismatch := c.procedure_issue(p.payload.get("procedure"), juris.kind if juris else None)) is not None:
+        issues.append(mismatch)
     if p.authorisation_id:
         row = session.get(m.Authorisation, p.authorisation_id)
         if row is not None and removed_events(row, p.payload):

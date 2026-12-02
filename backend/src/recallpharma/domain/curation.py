@@ -177,6 +177,25 @@ def publication_issues(payload: Mapping[str, Any], provenance: Mapping[str, Any]
     return issues
 
 
+def procedure_issue(procedure: str | None, jurisdiction_kind: str | None) -> Issue | None:
+    """RG-05 : une AMM communautaire relève d'une communauté, et seulement elle ; une AMM nationale, d'un pays.
+    Sans cela, la procédure affichée contredirait les juridictions où l'AMM s'applique."""
+    community = jurisdiction_kind == "communauté"
+    if (procedure or "nationale") == "communautaire" and not community:
+        return Issue(
+            "procedure",
+            "procedure_mismatch",
+            "Procédure communautaire : choisir la communauté qui a délivré l'AMM (RG-05)",
+        )
+    if (procedure or "nationale") == "nationale" and community:
+        return Issue(
+            "procedure",
+            "procedure_mismatch",
+            "AMM délivrée par une communauté : la procédure est communautaire (RG-05)",
+        )
+    return None
+
+
 def changed_critical_fields(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
     return [f.key for f in CRITICAL_FIELDS if f.read(before) != f.read(after)]
 

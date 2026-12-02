@@ -462,3 +462,42 @@ def test_holder_change_keeps_the_former_holder_for_earlier_dates_ct_ref_07(
     # Le registre de recherche montre la valeur actuelle.
     hit = client.get("/v1/search", params={"q": "PA-V-2027-0107"}).json()["hits"][0]
     assert hit["authorisation_id"] == ma_id
+
+
+def test_community_authorisation_is_valid_in_each_member_state_and_nowhere_else_ct_ref_06(
+    client: TestClient, document_id: int
+) -> None:
+    number = "CC-V-2027-0106"
+    community = {**new_payload(), "jurisdiction": "CC", "ma_number": number}
+
+    # Procédure et juridiction doivent concorder (RG-05) : refus à la soumission, dans les deux sens.
+    for payload in ({**community, "procedure": "nationale"}, {**new_payload(), "procedure": "communautaire"}):
+        pid = client.post(
+            "/v1/curation/proposals",
+            headers=as_user(A),
+            json={"payload": payload, "provenance": provenance(document_id)},
+        ).json()["id"]
+        refused = client.post(f"/v1/curation/proposals/{pid}/submit", headers=as_user(A))
+        assert refused.status_code == 422 and "RG-05" in refused.json()["title"]
+
+    payload = {**community, "procedure": "communautaire"}
+    pid = client.post(
+        "/v1/curation/proposals", headers=as_user(A), json={"payload": payload, "provenance": provenance(document_id)}
+    ).json()["id"]
+    ma_id = publish_through_circuit(client, pid, payload)["authorisation_id"]
+
+    sheet = client.get(f"/v1/authorisations/{ma_id}").json()
+    assert sheet["jurisdiction"]["code"] == "CC" and sheet["regulation"]["procedure"] == "communautaire"
+    assert [j["code"] for j in sheet["valid_in"]] == ["C1", "C2"]
+    assert sheet["assessment"]["status"] == "valide"
+
+    known = [j["code"] for j in client.get("/v1/jurisdictions").json()]
+    assert set(known) == {"PA", "PB", "CC", "C1", "C2"}
+    for code in known:
+        found = client.get("/v1/search", params={"q": number, "jurisdiction": code}).json()
+        hit = next(h for h in found["hits"] if h["authorisation_id"] == ma_id)
+        valid_here = code in ("C1", "C2", "CC")
+        assert hit["applies_to_requested"] is valid_here, code
+        assert (found["notice"] is None) is valid_here, code  # RG-16 ailleurs : « non vérifié comme autorisé »
+        only = client.get("/v1/search", params={"q": number, "jurisdiction": code, "applicable_only": "true"}).json()
+        assert any(h["authorisation_id"] == ma_id for h in only["hits"]) is valid_here, code
