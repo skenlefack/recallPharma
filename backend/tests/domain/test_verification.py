@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 
 from recallpharma.domain.model import EventType
 from recallpharma.domain.verification import Reason, verification_task
@@ -40,3 +40,25 @@ def test_a_suspension_past_its_planned_end_without_lift_needs_checking() -> None
     assert verification_task(lifted, PA, date(2027, 9, 11)) is None
     open_ended = replace(a, events=(*a.events, ev(EventType.SUSPENSION, date(2027, 8, 10))))
     assert verification_task(open_ended, PA, date(2028, 1, 1)) is None
+
+
+def test_reverification_is_due_after_181_days_and_lapses_after_366_ct_val_05() -> None:
+    a = ma(expiry_date=date(2030, 1, 1), last_verified_at=date(2027, 1, 1))
+    due = date(2027, 1, 1) + timedelta(days=180)
+    assert verification_task(a, PA, due) is None
+    task = verification_task(a, PA, due + timedelta(days=1))
+    assert task is not None and task.reason is Reason.REVERIFICATION_DUE and task.since == due + timedelta(days=1)
+    assert "niveau de preuve B" in task.message
+    lapsed = verification_task(a, PA, date(2027, 1, 1) + timedelta(days=366))
+    assert lapsed is not None and "vérification échue depuis le 2028-01-01, niveau de preuve D" in lapsed.message
+    # Délai propre à la juridiction (paramètre) ; une revérification publiée clôt la tâche.
+    assert verification_task(a, replace(PA, reverification_days=200), due + timedelta(days=1)) is None
+    assert verification_task(replace(a, last_verified_at=due), PA, due + timedelta(days=1)) is None
+
+
+def test_the_lifecycle_task_comes_first_and_a_withdrawn_authorisation_needs_none() -> None:
+    old = ma(last_verified_at=date(2026, 1, 1))  # échue le 2027-09-07 et vérifiée il y a longtemps
+    task = verification_task(old, PA, date(2027, 9, 8))
+    assert task is not None and task.reason is Reason.EXPIRED
+    withdrawn = replace(old, events=(*old.events, ev(EventType.WITHDRAWAL, date(2027, 1, 1))))
+    assert verification_task(withdrawn, PA, date(2027, 9, 8)) is None

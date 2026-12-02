@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import re
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -678,6 +679,30 @@ def test_suspension_and_lift_open_and_close_an_alert_and_expiry_raises_a_task_ct
     assert ma_id not in tasks("2027-12-15")  # levée : pas de tâche à l'échéance de la suspension
     update = client.post(f"/v1/curation/authorisations/{expiring}/proposals", headers=as_user(A)).json()
     assert tasks("2027-09-08")[expiring]["proposal_id"] == update["id"]  # prise en charge, visible dans la liste
+
+
+def test_reverification_thresholds_lower_the_evidence_and_raise_a_task_ct_val_05(
+    client: TestClient, document_id: int
+) -> None:
+    payload = {**new_payload(), "ma_number": "PA-V-2027-0505"}
+    pid = client.post(
+        "/v1/curation/proposals", headers=as_user(A), json={"payload": payload, "provenance": provenance(document_id)}
+    ).json()["id"]
+    ma_id = publish_through_circuit(client, pid, payload)["authorisation_id"]
+    verified = date.fromisoformat(client.get(f"/v1/authorisations/{ma_id}").json()["regulation"]["last_verified_at"])
+
+    def at(days: int) -> tuple[str, list[str], str | None]:
+        day = (verified + timedelta(days=days)).isoformat()
+        a = client.get(f"/v1/authorisations/{ma_id}", params={"as_of": day}).json()["assessment"]
+        tasks = client.get("/v1/curation/verification-tasks", headers=as_user(A), params={"as_of": day}).json()
+        task = next((t["reason"] for t in tasks if t["authorisation_id"] == ma_id), None)
+        return a["evidence"]["level"], a["mentions"], task
+
+    assert at(180) == ("A", [], None)
+    assert at(181) == ("B", ["à revérifier"], "revérification due")
+    assert at(365)[:2] == ("B", ["à revérifier"])
+    lapsed = (verified + timedelta(days=365)).isoformat()
+    assert at(366) == ("D", [f"vérification échue depuis le {lapsed}"], "revérification due")
 
 
 def test_community_authorisation_is_valid_in_each_member_state_and_nowhere_else_ct_ref_06(
