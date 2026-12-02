@@ -192,6 +192,9 @@ class PayloadIn(BaseModel):
     grant_date: date
     expiry_date: date | None = None
     renewal_pending: bool = False
+    # Mise à jour d'une AMM publiée : date à partir de laquelle les nouvelles valeurs valent (transfert de titulaire,
+    # par exemple) ; vide = date de publication. Les anciennes valeurs restent à l'historique (EXF-REF-07).
+    effective_from: date | None = None
     events: list[EventIn] = []
     product: ProductIn
     spc: SpcIn | None = None

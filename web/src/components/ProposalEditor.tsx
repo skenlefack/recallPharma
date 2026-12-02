@@ -138,7 +138,23 @@ export function ProposalEditor(props: Props) {
             Échéance (vide : calculée)
             <input type="date" value={p.expiry_date ?? ""} onChange={(e) => set({ expiry_date: e.target.value || null })} />
           </label>
+          {props.authorisationId && (
+            <label className="field">
+              Date d&apos;effet des modifications (vide : publication)
+              <input
+                type="date"
+                value={p.effective_from ?? ""}
+                onChange={(e) => set({ effective_from: e.target.value || null })}
+              />
+            </label>
+          )}
         </div>
+        {props.authorisationId && (
+          <p className="muted small" style={{ margin: 0 }}>
+            Les valeurs publiées restent à l&apos;historique de la fiche : interrogée à une date antérieure à la date
+            d&apos;effet, la fiche les restitue.
+          </p>
+        )}
         <h3>Événements réglementaires</h3>
         {(p.events ?? []).map((ev, i) => (
           <div key={i} className="row">

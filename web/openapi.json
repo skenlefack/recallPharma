@@ -5625,6 +5625,32 @@
           }
         }
       }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "exploitation"
+        ],
+        "summary": "Ready",
+        "description": "Prête à servir : la base répond. Sonde de l'orchestrateur et du répartiteur de charge.",
+        "operationId": "ready_health_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Ready Health Ready Get"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6467,6 +6493,67 @@
           "count"
         ],
         "title": "CategoryOut"
+      },
+      "ChangeOut": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Valid From"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "label",
+          "before",
+          "after",
+          "valid_from",
+          "recorded_at"
+        ],
+        "title": "ChangeOut",
+        "description": "Modification d'un attribut de l'AMM (EXF-REF-07) : valeur avant, valeur après, date d'effet, enregistrement."
       },
       "CloseIn": {
         "properties": {
@@ -8745,6 +8832,18 @@
             "title": "Renewal Pending",
             "default": false
           },
+          "effective_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/EventIn"
@@ -9019,6 +9118,14 @@
             },
             "type": "array",
             "title": "Provenance",
+            "default": []
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeOut"
+            },
+            "type": "array",
+            "title": "History",
             "default": []
           },
           "alerts": {

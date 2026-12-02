@@ -20,14 +20,13 @@ from typing import Any
 from fastapi import FastAPI, Request, Response
 from opentelemetry import trace
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, Counter, Histogram, generate_latest
 from prometheus_client.core import GaugeMetricFamily
 from prometheus_client.registry import Collector
-from sqlalchemy import Engine, func, select, text
+from sqlalchemy import Engine, event, func, select, text
 
 from recallpharma.config import get_settings
 from recallpharma.domain.service_levels import business_days_between
@@ -55,8 +54,38 @@ def _provider() -> None:
 
 
 def instrument_engine(engine: Engine) -> None:
+    """Une étape de trace par instruction SQL, et une pour l'échec de connexion, rattachées à la requête en cours.
+
+    Écrit sur les événements de SQLAlchemy : l'instrumentation d'OpenTelemetry ne couvre pas SQLAlchemy 2.1."""
     _provider()
-    SQLAlchemyInstrumentor().instrument(engine=engine)
+    tracer = trace.get_tracer("recallpharma.db")
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _start(conn: Any, cursor: Any, statement: str, params: Any, context: Any, executemany: bool) -> None:
+        span = tracer.start_span(
+            statement.split(None, 1)[0].upper() if statement.strip() else "SQL",
+            kind=trace.SpanKind.CLIENT,
+            attributes={"db.system": "postgresql", "db.statement": statement[:1000]},
+        )
+        if context is not None:
+            context._recallpharma_span = span
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def _end(conn: Any, cursor: Any, statement: str, params: Any, context: Any, executemany: bool) -> None:
+        span = getattr(context, "_recallpharma_span", None)
+        if span is not None:
+            span.end()
+
+    @event.listens_for(engine, "handle_error")
+    def _error(ctx: Any) -> None:
+        span = getattr(ctx.execution_context, "_recallpharma_span", None)
+        if span is None:  # échec de connexion : aucune instruction n'a commencé
+            span = tracer.start_span(
+                "postgresql connect", kind=trace.SpanKind.CLIENT, attributes={"db.system": "postgresql"}
+            )
+        span.record_exception(ctx.original_exception)
+        span.set_status(trace.Status(trace.StatusCode.ERROR, type(ctx.original_exception).__name__))
+        span.end()
 
 
 def trace_id() -> str | None:

@@ -17,6 +17,7 @@ from recallpharma.config import get_settings
 from recallpharma.db import mapping
 from recallpharma.db import models as m
 from recallpharma.db.documents import cited_by_published
+from recallpharma.db.history import snapshot, versions
 from recallpharma.db.parameters import effective_at
 from recallpharma.db.session import get_session
 from recallpharma.domain.batch import BatchRecall, check_batch
@@ -24,6 +25,7 @@ from recallpharma.domain.categories import BY_CODE, CATEGORIES, Category
 from recallpharma.domain.curation import CRITICAL_FIELDS
 from recallpharma.domain.evaluation import Assessment, applies_in, assess
 from recallpharma.domain.evidence import field_evidence
+from recallpharma.domain.history import Version, changes, version_at
 from recallpharma.domain.identifiers import normalise_ma_number
 from recallpharma.domain.model import Source, SourceNature
 from recallpharma.domain.parameters import Effective
@@ -68,14 +70,21 @@ def parameters(db: Session, as_of: date) -> Effective:
 
 
 def _assess(
-    row: m.Authorisation, as_of: date, known_at: date | None = None, params: Effective | None = None
+    row: m.Authorisation,
+    as_of: date,
+    known_at: date | None = None,
+    params: Effective | None = None,
+    version: Version | None = None,
 ) -> Assessment:
     if params is None:
         session = object_session(row)
         assert session is not None
         params = parameters(session, as_of)
+    ma = mapping.authorisation(row)
+    if version is not None:  # valeurs en vigueur à la date demandée (EXF-REF-07)
+        ma = mapping.with_version(ma, version)
     return assess(
-        mapping.authorisation(row),
+        ma,
         params.jurisdiction(mapping.jurisdiction(row.jurisdiction)),
         [mapping.substance(c.substance) for c in row.product.components],
         as_of=as_of,
@@ -290,6 +299,9 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
     row = _published(db, authorisation_id)
     day = resolve_as_of(as_of)
     p, j = row.product, row.jurisdiction
+    history = versions(db, row.id)
+    version = version_at(history, day, known_at)
+    attrs = dict(version.values) if version else snapshot(row)
     spc = row.spc_versions[-1] if row.spc_versions else None
     alerts = db.scalars(
         select(m.SafetyNotice)
@@ -323,12 +335,12 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
         ],
         jurisdiction=s.JurisdictionOut(code=j.code, name=j.name, kind=j.kind, timezone=j.timezone, members=j.members),
         regulation={
-            "ma_number": row.ma_number,
-            "procedure": row.procedure,
-            "holder": row.holder,
-            "manufacturer": row.manufacturer,
-            "dispensing_condition": row.dispensing_condition,
-            "grant_date": row.grant_date,
+            "ma_number": attrs["ma_number"],
+            "procedure": attrs["procedure"],
+            "holder": attrs["holder"],
+            "manufacturer": attrs["manufacturer"],
+            "dispensing_condition": attrs["dispensing_condition"],
+            "grant_date": date.fromisoformat(attrs["grant_date"]),
             "validations": row.validations,
             "last_verified_at": row.last_verified_at,
         },
@@ -343,7 +355,7 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
             for e in row.events
             if e.effective_date <= day and (known_at is None or e.recorded_at.date() <= known_at)
         ],
-        assessment=_assessment_out(_assess(row, day, known_at)),
+        assessment=_assessment_out(_assess(row, day, known_at, version=version)),
         spc=s.SpcOut(
             version_label=spc.version_label,
             languages=spc.languages,
@@ -364,6 +376,17 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
         if row.source
         else None,
         provenance=_provenance(db, row, day),
+        history=[
+            s.ChangeOut(
+                field=ch.field,
+                label=ch.label,
+                before=ch.before,
+                after=ch.after,
+                valid_from=ch.valid_from,
+                recorded_at=ch.recorded_at,
+            )
+            for ch in changes(history, known_at)
+        ],
         alerts=[_alert_out(a) for a in alerts],
     )
 

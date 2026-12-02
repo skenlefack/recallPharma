@@ -130,8 +130,26 @@ test("connexion : un compte sans rôle de validation ne peut pas préparer, la d
   await expect(page).toHaveURL(/\/connexion/);
 });
 
-test("circuit A → B → C : une nouvelle AMM est publiée après double validation", async ({ page }) => {
-  test.setTimeout(180_000);
+/** C ressaisit à l'aveugle les champs du circuit (écritures différentes mais concordantes), puis la fiche est publiée. */
+async function blindEntry(page: Page, url: string, maNumber: string) {
+  await login(page, "cpt-07");
+  await page.goto(url);
+  await expect(page.getByText("masqué pour la ressaisie").first()).toBeVisible();
+  const blind = card(page, "Seconde validation à l'aveugle (C)");
+  await blind.getByLabel("Numéro d'AMM").fill(maNumber.toLowerCase().replaceAll("-", " "));
+  await blind.getByLabel("Teneur de florfénicol (telle qu'écrite)").fill("300 mg/ml");
+  await blind.getByLabel("Posologie").fill("20 mg/kg en IM, deux injections à 48 h d'intervalle");
+  await blind.getByRole("button", { name: "Ajouter un délai" }).click();
+  await blind.getByLabel("Espèce", { exact: true }).fill("bovins");
+  await blind.getByLabel("Denrée", { exact: true }).fill("viande et abats");
+  await blind.getByLabel("Voie", { exact: true }).fill("IM");
+  await blind.getByLabel("Valeur", { exact: true }).fill("30");
+  await blind.getByRole("button", { name: "Enregistrer la ressaisie" }).click();
+  await expect(page.locator("h1 .badge")).toHaveText("publiée");
+}
+
+test("circuit A → B → C : une nouvelle AMM est publiée après double validation, puis change de titulaire (CT-REF-07)", async ({ page }) => {
+  test.setTimeout(300_000);
   const stamp = Date.now().toString().slice(-6);
   const maNumber = `PA-V-2027-E${stamp}`;
 
@@ -206,20 +224,7 @@ test("circuit A → B → C : une nouvelle AMM est publiée après double valida
   await expect(page.locator("h1 .badge")).toHaveText("en seconde validation");
 
   // C ressaisit à l'aveugle (écritures différentes mais concordantes)
-  await login(page, "cpt-07");
-  await page.goto(url);
-  await expect(page.getByText("masqué pour la ressaisie").first()).toBeVisible();
-  const blind = card(page, "Seconde validation à l'aveugle (C)");
-  await blind.getByLabel("Numéro d'AMM").fill(maNumber.toLowerCase().replaceAll("-", " "));
-  await blind.getByLabel("Teneur de florfénicol (telle qu'écrite)").fill("300 mg/ml");
-  await blind.getByLabel("Posologie").fill("20 mg/kg en IM, deux injections à 48 h d'intervalle");
-  await blind.getByRole("button", { name: "Ajouter un délai" }).click();
-  await blind.getByLabel("Espèce", { exact: true }).fill("bovins");
-  await blind.getByLabel("Denrée", { exact: true }).fill("viande et abats");
-  await blind.getByLabel("Voie", { exact: true }).fill("IM");
-  await blind.getByLabel("Valeur", { exact: true }).fill("30");
-  await blind.getByRole("button", { name: "Enregistrer la ressaisie" }).click();
-  await expect(page.locator("h1 .badge")).toHaveText("publiée");
+  await blindEntry(page, url, maNumber);
 
   // La fiche est désormais publique
   await page.goto(`/?q=${maNumber}`);
@@ -239,6 +244,45 @@ test("circuit A → B → C : une nouvelle AMM est publiée après double valida
   expect(pdf.status()).toBe(200);
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
   await expect(page.locator("#preuves tbody tr")).toHaveCount(14);
+  const sheetUrl = page.url().split("?")[0];
+
+  // CT-REF-07 : A propose un transfert de titulaire effectif au 1er septembre ; B puis C le valident.
+  await login(page, "cpt-06");
+  await page.goto(sheetUrl);
+  await page.getByRole("button", { name: "Proposer une mise à jour" }).click();
+  await expect(page.getByRole("heading", { name: /Proposition #\d+/ })).toBeVisible();
+  const updateUrl = page.url();
+  const update = card(page, "AMM");
+  await update.getByLabel("Titulaire", { exact: true }).fill("Gamma Vétérinaire (fictif)");
+  await update.getByLabel("Date d'effet des modifications (vide : publication)").fill("2027-09-01");
+  await page.getByRole("button", { name: "Appliquer à tous les champs" }).click(); // la décision de transfert
+  await page.getByRole("button", { name: "Enregistrer (remet la revue à zéro)" }).click();
+  await page.getByRole("button", { name: "Soumettre" }).click();
+  await expect(page.locator("h1 .badge")).toHaveText("en première validation");
+
+  await login(page, "cpt-13");
+  await page.goto(updateUrl);
+  await expect(page.getByText("nouvelles valeurs en vigueur à partir du 2027-09-01")).toBeVisible();
+  const updateSources = page.getByRole("button", { name: "Afficher la source" });
+  for (let left = await updateSources.count(); left > 0; left--) {
+    await updateSources.first().click();
+    await expect(updateSources).toHaveCount(left - 1);
+  }
+  for (const box of await page.getByRole("checkbox").all()) await box.check();
+  await page.getByRole("button", { name: "Valider" }).click();
+  await expect(page.locator("h1 .badge")).toHaveText("en seconde validation");
+  await blindEntry(page, updateUrl, maNumber);
+
+  // La fiche montre le nouveau titulaire, l'historique garde l'ancien ; la veille de l'effet, l'ancien est restitué.
+  await page.goto(sheetUrl);
+  const regulation = page.locator("#reglementation");
+  await expect(regulation.locator("dd").filter({ hasText: "Gamma Vétérinaire (fictif)" })).toBeVisible();
+  const change = regulation.locator("tr", { hasText: "Titulaire" });
+  await expect(change).toContainText("Laboratoires Alpha (fictif)");
+  await expect(change).toContainText("Gamma Vétérinaire (fictif)");
+  await change.getByRole("link", { name: "2027-09-01" }).click();
+  await expect(page).toHaveURL(/as_of=2027-08-31/);
+  await expect(page.locator("#reglementation dd").filter({ hasText: "Laboratoires Alpha (fictif)" })).toBeVisible();
 });
 
 test("RCP : les rubriques sont extraites du PDF déposé, relues, puis jointes à la proposition", async ({ page }) => {

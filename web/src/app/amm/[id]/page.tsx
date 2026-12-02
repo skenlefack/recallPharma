@@ -20,6 +20,15 @@ function withdrawalText(w: Schemas["WithdrawalOut"]) {
   }
 }
 
+const historyValue = (v: string | boolean | null) => (v === null ? "—" : typeof v === "boolean" ? (v ? "oui" : "non") : v);
+
+/** Veille d'une date ISO (AAAA-MM-JJ), en UTC. */
+function previousDay(iso: string) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
 export default async function SheetPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { as_of, known_at } = await searchParams;
@@ -177,6 +186,42 @@ export default async function SheetPage({ params, searchParams }: Props) {
             </table>
           </div>
           <SourceLine source={source.events} />
+          {sheet.history.length > 0 && (
+            <>
+              <h3>Historique des modifications</h3>
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Donnée</th>
+                      <th>Avant</th>
+                      <th>Après</th>
+                      <th>Effet</th>
+                      <th>Enregistrée</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sheet.history.map((h, i) => (
+                      <tr key={i}>
+                        <td>{h.label}</td>
+                        <td>{historyValue(h.before)}</td>
+                        <td>{historyValue(h.after)}</td>
+                        <td>
+                          <Link href={`/amm/${encodeURIComponent(sheet.authorisation_id)}?as_of=${previousDay(h.valid_from)}`}>
+                            {h.valid_from}
+                          </Link>
+                        </td>
+                        <td>{h.recorded_at.slice(0, 10)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="muted small">
+                Le lien de la date d&apos;effet ouvre la fiche la veille : elle montre la valeur d&apos;avant.
+              </p>
+            </>
+          )}
         </div>
       </section>
 

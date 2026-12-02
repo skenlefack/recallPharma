@@ -404,3 +404,61 @@ def test_only_documents_cited_by_a_published_sheet_are_public_ct_rch_03(client: 
     seed = client.get("/v1/authorisations/amm-003").json()["provenance"]
     assert {f["title"] for f in seed} == {seed[0]["title"]} and seed[0]["title"]  # source unique de la fiche
     assert all(f["page"] is None and f["file_available"] is False for f in seed)  # jeu A10 : listes sans fichier
+
+
+def publish_through_circuit(client: TestClient, pid: int, payload: dict[str, Any]) -> dict[str, Any]:
+    """Soumission par A, première validation par B, ressaisie à l'aveugle concordante par C."""
+    assert client.post(f"/v1/curation/proposals/{pid}/submit", headers=as_user(A)).status_code == 200
+    view_all(client, pid, B)
+    assert first_validate(client, pid).status_code == 200
+    r = client.post(f"/v1/curation/proposals/{pid}/blind-entry", headers=as_user(C), json=blind_from(payload))
+    assert r.json()["state"] == "publiée", r.text
+    return dict(r.json())
+
+
+def test_holder_change_keeps_the_former_holder_for_earlier_dates_ct_ref_07(
+    client: TestClient, document_id: int
+) -> None:
+    payload = {**new_payload(), "ma_number": "PA-V-2027-0107"}
+    pid = client.post(
+        "/v1/curation/proposals", headers=as_user(A), json={"payload": payload, "provenance": provenance(document_id)}
+    ).json()["id"]
+    ma_id = publish_through_circuit(client, pid, payload)["authorisation_id"]
+
+    # Transfert de titulaire, effectif au 1er septembre, publié le 7 (date de référence).
+    update = client.post(f"/v1/curation/authorisations/{ma_id}/proposals", headers=as_user(A)).json()
+    changed = {
+        **update["payload"],
+        "holder": "Gamma Vétérinaire (fictif)",
+        "manufacturer": "Delta Pharma (fictif)",
+        "effective_from": "2027-09-01",
+    }
+    r = client.put(
+        f"/v1/curation/proposals/{update['id']}",
+        headers=as_user(A),
+        json={"payload": changed, "provenance": provenance(document_id), "expected_revision": update["revision"]},
+    )
+    assert r.status_code == 200, r.text
+    publish_through_circuit(client, update["id"], changed)
+
+    def sheet(**params: str) -> dict[str, Any]:
+        return dict(client.get(f"/v1/authorisations/{ma_id}", params=params).json())
+
+    assert sheet()["regulation"]["holder"] == "Gamma Vétérinaire (fictif)"
+    assert sheet(as_of="2027-09-01")["regulation"]["holder"] == "Gamma Vétérinaire (fictif)"
+    before = sheet(as_of="2027-08-31")
+    assert before["regulation"]["holder"] == "Laboratoires Alpha (fictif)"  # l'ancienne valeur est restituée
+    assert before["regulation"]["manufacturer"] == "Beta Santé Animale (fictif)"
+    assert before["assessment"]["status"] == "valide"
+
+    # Les deux valeurs figurent à l'historique, avec la date d'effet ; seuls les champs modifiés y sont.
+    history = {h["field"]: h for h in sheet()["history"]}
+    assert set(history) == {"holder", "manufacturer"}
+    assert (history["holder"]["before"], history["holder"]["after"]) == (
+        "Laboratoires Alpha (fictif)",
+        "Gamma Vétérinaire (fictif)",
+    )
+    assert history["holder"]["valid_from"] == "2027-09-01" and history["holder"]["label"] == "Titulaire"
+    # Le registre de recherche montre la valeur actuelle.
+    hit = client.get("/v1/search", params={"q": "PA-V-2027-0107"}).json()["hits"][0]
+    assert hit["authorisation_id"] == ma_id

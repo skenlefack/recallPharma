@@ -164,6 +164,17 @@ class AlertOut(BaseModel):
     text: str
 
 
+class ChangeOut(BaseModel):
+    """Modification d'un attribut de l'AMM (EXF-REF-07) : valeur avant, valeur après, date d'effet, enregistrement."""
+
+    field: str
+    label: str
+    before: str | bool | None
+    after: str | bool | None
+    valid_from: date
+    recorded_at: datetime
+
+
 class ProductSheet(BaseModel):
     """Fiche en cinq vues : identité, réglementation, RCP, preuves, alertes (M04)."""
 
@@ -180,6 +191,7 @@ class ProductSheet(BaseModel):
     spc_notice: str | None  # RG-06
     source: SourceOut | None
     provenance: list[FieldSourceOut] = []  # une entrée par donnée critique (RG-09, RG-14)
+    history: list[ChangeOut] = []  # modifications des attributs, connues au `known_at` (EXF-REF-07)
     alerts: list[AlertOut]
 
 

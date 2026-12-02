@@ -16,6 +16,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from recallpharma.db import models as m
+from recallpharma.db.history import record_version, snapshot, versions
 from recallpharma.domain.curation import ProposalState, canonical_number, normalise_text
 from recallpharma.domain.identifiers import normalise_ma_number
 from recallpharma.domain.passages import rubric_title, split_section
@@ -220,6 +221,7 @@ def publish(session: Session, proposal: m.Proposal, today: date) -> m.Authorisat
     session.flush()
 
     row = session.get(m.Authorisation, proposal.authorisation_id) if proposal.authorisation_id else None
+    created = row is None
     if row is None:
         row = m.Authorisation(id=f"amm-{uuid.uuid4().hex[:10]}")
         session.add(row)
@@ -241,6 +243,12 @@ def publish(session: Session, proposal: m.Proposal, today: date) -> m.Authorisat
     row.dispute_open = False
     row.publication_state = ProposalState.PUBLISHED.value
     session.flush()
+    # EXF-REF-07 : les anciennes valeurs restent à l'historique. Une AMM nouvelle vaut depuis son octroi ; une mise à
+    # jour, depuis la date d'effet déclarée (transfert de titulaire, par exemple), sinon depuis sa publication.
+    latest = versions(session, row.id)
+    if created or not latest or latest[-1].values != snapshot(row):
+        valid_from = row.grant_date if created else _d(data.get("effective_from")) or today
+        record_version(session, row, valid_from, proposal.id)
 
     known = {(e.type, e.decision_date.isoformat(), e.effective_date.isoformat()) for e in row.events}
     for e in data.get("events") or []:

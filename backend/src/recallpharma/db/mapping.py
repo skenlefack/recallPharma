@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from datetime import date
+
 from recallpharma.db import models as m
 from recallpharma.domain import model as d
+from recallpharma.domain.history import Version
 from recallpharma.domain.withdrawal import WithdrawalKind, WithdrawalPeriod, WithdrawalUnit
 
 
@@ -80,4 +84,18 @@ def withdrawal(row: m.WithdrawalPeriod) -> WithdrawalPeriod:
         route=row.route,
         dose_condition=row.dose_condition,
         spc_text=row.spc_text,
+    )
+
+
+def with_version(ma: d.MarketingAuthorisation, version: Version) -> d.MarketingAuthorisation:
+    """L'AMM avec les attributs d'une version de son historique (EXF-REF-07) : statut et échéance à cette date."""
+    v = version.values
+    return replace(
+        ma,
+        ma_number=v["ma_number"],
+        procedure=v["procedure"],
+        grant_date=date.fromisoformat(v["grant_date"]),
+        expiry_date=date.fromisoformat(v["expiry_date"]) if v.get("expiry_date") else None,
+        expiry_is_computed=bool(v.get("expiry_is_computed")),
+        renewal_pending=bool(v.get("renewal_pending")),
     )

@@ -185,6 +185,21 @@ class Authorisation(Base):
     spc_versions: Mapped[list[SpcVersion]] = relationship(lazy="selectin", order_by="SpcVersion.id")
 
 
+class AuthorisationVersion(Base):
+    """Historique bitemporel des attributs d'une AMM (EXF-REF-07), en ajout seul : `valid_from` est le temps
+    réglementaire, `recorded_at` le temps de connaissance. La ligne `authorisation` porte la dernière version."""
+
+    __tablename__ = "authorisation_version"
+    __table_args__ = (REG,)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    authorisation_id: Mapped[str] = mapped_column(ForeignKey("reg.authorisation.id"), index=True)
+    valid_from: Mapped[date] = mapped_column(Date)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    values: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    proposal_id: Mapped[int | None] = mapped_column(ForeignKey("reg.proposal.id"))
+
+
 class RegulatoryEvent(Base):
     """Événements réglementaires, en ajout seul ; `recorded_at` est le temps de connaissance (ADR-08)."""
 

@@ -17,7 +17,7 @@ from sqlalchemy import create_engine
 
 from recallpharma.db import models as m
 from recallpharma.db import session as db_session
-from recallpharma.observability import ServiceLevelCollector
+from recallpharma.observability import ServiceLevelCollector, instrument_engine
 
 pytestmark = pytest.mark.db
 FRESHNESS = "recallpharma_freshness_oldest_unpublished_business_days"
@@ -57,13 +57,18 @@ def scraped(client: TestClient) -> None:
 def database_down(monkeypatch: pytest.MonkeyPatch) -> None:
     """Panne de la base : l'API se connecte à un port où rien n'écoute."""
     dead = create_engine("postgresql+psycopg://x:x@127.0.0.1:9/x", connect_args={"connect_timeout": 1})
+    instrument_engine(dead)  # comme tout moteur créé par get_engine
     monkeypatch.setattr(db_session, "get_engine", lambda: dead)
 
 
-def test_requests_are_measured_by_route_and_carry_their_trace_id(client: TestClient) -> None:
+def test_requests_are_measured_by_route_and_carry_their_trace_id(
+    client: TestClient, spans: InMemorySpanExporter
+) -> None:
     before = metrics(client)
     r = client.get("/v1/search", params={"q": "amoxicilline"})
     assert r.status_code == 200 and len(r.headers["X-Trace-Id"]) == 32
+    steps = [x for x in spans.get_finished_spans() if format(x.context.trace_id, "032x") == r.headers["X-Trace-Id"]]
+    assert any(x.attributes and x.attributes.get("db.system") == "postgresql" for x in steps)  # requêtes SQL tracées
     client.get("/v1/authorisations/amm-001")
     after = metrics(client)
     name = "recallpharma_http_request_duration_seconds_count"
@@ -119,6 +124,8 @@ def test_database_outage_answers_503_and_the_trace_links_the_request_to_the_fail
         server.attributes is not None and server.attributes.get("http.route") == "/v1/authorisations/{authorisation_id}"
     )
     assert any(e.name == "exception" and "OperationalError" in str(e.attributes) for e in server.events)
+    connect = next(s for s in mine if s.name == "postgresql connect")  # l'étape qui a échoué, dans la même trace
+    assert connect.status.status_code == trace.StatusCode.ERROR and connect.parent is not None
 
     # La collecte réussit quand même et annonce la panne : l'alerte BaseIndisponible peut partir.
     samples = metrics(client)

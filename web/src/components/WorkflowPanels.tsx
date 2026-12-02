@@ -100,6 +100,13 @@ export function FirstValidationPanel({ proposal }: { proposal: Proposal }) {
         Afficher la page source de chaque champ, comparer, puis cocher «
         conforme ».
       </p>
+      {proposal.authorisation_id && (
+        <p className="small">
+          Mise à jour d&apos;une AMM publiée : nouvelles valeurs en vigueur à partir du{" "}
+          <strong>{String(proposal.payload?.effective_from ?? "jour de la publication")}</strong>. Les anciennes restent à
+          l&apos;historique de la fiche.
+        </p>
+      )}
       <div className="validation-split">
         <div className="table-scroll">
           <table>

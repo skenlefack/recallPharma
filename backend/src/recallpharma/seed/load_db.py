@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from recallpharma.db import models as m
 from recallpharma.db.audit import record
+from recallpharma.db.history import record_version
 from recallpharma.db.session import session_factory
 from recallpharma.domain.identifiers import normalise_ma_number
 from recallpharma.domain.passages import split_section
@@ -199,6 +200,9 @@ def load_a10(session: Session) -> int:
             ma.spc_versions = [version]
         session.add(ma)
     session.flush()
+    for ma in session.scalars(select(m.Authorisation)):
+        # Historique (EXF-REF-07) : état initial valable et connu depuis l'octroi, comme les événements.
+        record_version(session, ma, ma.grant_date, recorded_at=datetime.combine(ma.grant_date, time.min, tzinfo=UTC))
     load_spc_texts(session, raw)
 
     for al in raw["alerts"]:
