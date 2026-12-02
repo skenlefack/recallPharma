@@ -1,0 +1,211 @@
+# CT-NF-18 : chaque objectif de service du D11 franchi déclenche son alerte, avec son destinataire.
+# promtool test rules alertes.test.yml (lancé par backend/tests/ops/test_alerting.py).
+rule_files: [alertes.yml]
+evaluation_interval: 15s
+
+tests:
+  # --- Disponibilité de la consultation ---------------------------------------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="sondes", instance="recherche"}'
+        values: "1 1 0 0 0"
+      - series: 'probe_success{job="sondes", instance="fiche"}'
+        values: "1 0 1 1 1"  # un échec isolé : pas d'alerte
+    alert_rule_test:
+      - eval_time: 2m30s  # un seul échec : rien encore
+        alertname: ServiceIndisponible
+        exp_alerts: []
+      - eval_time: 3m  # deuxième sonde consécutive en échec
+        alertname: ServiceIndisponible
+        exp_alerts:
+          - exp_labels: {job: sondes, instance: recherche, objectif: disponibilite_consultation, priorite: P1, destinataires: astreinte}
+            exp_annotations:
+              summary: "Consultation indisponible : recherche échoue à deux sondes consécutives"
+
+  - interval: 15s
+    input_series:
+      - series: 'recallpharma_database_up{job="api", instance="api:8000"}'
+        values: "1 1 0 0 0 0 0 0 0 0"
+      - series: 'up{job="api", instance="api:8000"}'
+        values: "1 1 0 0 0 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 1m30s
+        alertname: BaseIndisponible
+        exp_alerts:
+          - exp_labels: {job: api, instance: "api:8000", objectif: disponibilite_consultation, priorite: P1, destinataires: astreinte}
+            exp_annotations:
+              summary: "La base de données ne répond plus à l'API"
+      - eval_time: 1m30s
+        alertname: ApiInjoignable
+        exp_alerts:
+          - exp_labels: {job: api, instance: "api:8000", objectif: disponibilite_consultation, priorite: P1, destinataires: astreinte}
+            exp_annotations:
+              summary: "L'API ne répond plus à la collecte des métriques"
+
+  - interval: 1m
+    input_series:
+      - series: 'recallpharma_http_request_duration_seconds_count{route="/v1/search", status="200"}'
+        values: "0+95x20"
+      - series: 'recallpharma_http_request_duration_seconds_count{route="/v1/search", status="503"}'
+        values: "0+5x20"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: TauxErreur
+        exp_alerts:
+          - exp_labels: {objectif: disponibilite_consultation, priorite: P1, destinataires: astreinte}
+            exp_annotations:
+              summary: "Plus de 1 % de réponses en erreur serveur depuis 5 minutes (5%)"
+
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="sondes", instance="recherche"}'
+        values: "1 0x119 1x20"  # deux heures d'indisponibilité : plus de la moitié des 216 minutes du mois
+      - series: 'probe_success{job="sondes", instance="fiche"}'
+        values: "0x5 1x135"  # cinq minutes perdues au démarrage : budget intact, pas d'alerte
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: BudgetErreur
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: BudgetErreur
+        exp_alerts:
+          - exp_labels: {job: sondes, instance: recherche, objectif: disponibilite_consultation, priorite: P3, destinataires: equipe}
+            exp_annotations:
+              summary: "La moitié du budget d'indisponibilité du mois est consommée"
+
+  # --- Copilot ------------------------------------------------------------------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'recallpharma_copilot_questions_total{outcome="reponse"}'
+        values: "0+90x70"
+      - series: 'recallpharma_copilot_questions_total{outcome="echec"}'
+        values: "0+2x70"
+      - series: 'recallpharma_copilot_complete_seconds_bucket{le="15.0"}'
+        values: "0+1x70"
+      - series: 'recallpharma_copilot_complete_seconds_bucket{le="30.0"}'
+        values: "0+10x70"
+      - series: 'recallpharma_copilot_complete_seconds_bucket{le="+Inf"}'
+        values: "0+10x70"
+      - series: 'recallpharma_copilot_first_content_seconds_bucket{le="3.0"}'
+        values: "0+2x70"
+      - series: 'recallpharma_copilot_first_content_seconds_bucket{le="5.0"}'
+        values: "0+10x70"
+      - series: 'recallpharma_copilot_first_content_seconds_bucket{le="+Inf"}'
+        values: "0+10x70"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: CopilotIndisponible
+        exp_alerts:
+          - exp_labels: {objectif: disponibilite_copilot, priorite: P2, destinataires: "ia,astreinte"}
+            exp_annotations:
+              summary: "Moins de 99 % de réponses ou d'abstentions conformes sur une heure"
+      - eval_time: 32m
+        alertname: LatenceCopilot
+        exp_alerts:
+          - exp_labels: {objectif: latence_copilot, priorite: P2, destinataires: ia}
+            exp_annotations:
+              summary: "Réponse complète du Copilot au-delà de 15 s au 95e centile"
+      - eval_time: 32m
+        alertname: LatenceCopilotPremierContenu
+        exp_alerts:
+          - exp_labels: {objectif: latence_copilot, priorite: P2, destinataires: ia}
+            exp_annotations:
+              summary: "Premier contenu du Copilot au-delà de 3 s en médiane"
+
+  # --- Latence de la recherche et de la fiche ----------------------------------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'recallpharma_http_request_duration_seconds_bucket{route="/v1/search", le="0.8"}'
+        values: "0+5x40"
+      - series: 'recallpharma_http_request_duration_seconds_bucket{route="/v1/search", le="1.0"}'
+        values: "0+10x40"
+      - series: 'recallpharma_http_request_duration_seconds_bucket{route="/v1/search", le="+Inf"}'
+        values: "0+10x40"
+      - series: 'recallpharma_http_request_duration_seconds_bucket{route="/v1/authorisations/{authorisation_id}", le="0.5"}'
+        values: "0+5x40"
+      - series: 'recallpharma_http_request_duration_seconds_bucket{route="/v1/authorisations/{authorisation_id}", le="0.8"}'
+        values: "0+10x40"
+      - series: 'recallpharma_http_request_duration_seconds_bucket{route="/v1/authorisations/{authorisation_id}", le="+Inf"}'
+        values: "0+10x40"
+    alert_rule_test:
+      - eval_time: 10m  # seuil franchi, mais pas encore depuis 15 minutes
+        alertname: LatenceRecherche
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: LatenceRecherche
+        exp_alerts:
+          - exp_labels: {objectif: latence_recherche, priorite: P2, destinataires: astreinte}
+            exp_annotations:
+              summary: "Recherche au-delà de 800 ms au 95e centile depuis 15 minutes"
+      - eval_time: 22m
+        alertname: LatenceFiche
+        exp_alerts:
+          - exp_labels: {objectif: latence_fiche, priorite: P2, destinataires: astreinte}
+            exp_annotations:
+              summary: "Fiche au-delà de 500 ms au 95e centile depuis 15 minutes"
+
+  # --- Données : fraîcheur, file de validation, intégrité du journal ------------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'recallpharma_freshness_oldest_unpublished_business_days{job="api", instance="api:8000"}'
+        values: "7 8 8"
+      - series: 'recallpharma_validation_oldest_task_business_days{job="api", instance="api:8000"}'
+        values: "4 5 5"
+      - series: 'recallpharma_audit_chain_intact{job="api", instance="api:8000"}'
+        values: "1 0 0"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: Fraicheur
+        exp_alerts: []
+      - eval_time: 0m
+        alertname: FileValidation
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: Fraicheur
+        exp_alerts:
+          - exp_labels: {job: api, instance: "api:8000", objectif: fraicheur, priorite: P2, destinataires: reglementaire}
+            exp_annotations:
+              summary: "Document officiel non publié 8 jours ouvrés après sa date"
+      - eval_time: 1m
+        alertname: FileValidation
+        exp_alerts:
+          - exp_labels: {job: api, instance: "api:8000", objectif: file_validation, priorite: P2, destinataires: reglementaire}
+            exp_annotations:
+              summary: "Proposition en attente depuis 5 jours ouvrés dans le circuit de validation"
+      - eval_time: 1m
+        alertname: ChaineAudit
+        exp_alerts:
+          - exp_labels: {job: api, instance: "api:8000", objectif: integrite_journal, priorite: P1, destinataires: "securite,astreinte"}
+            exp_annotations:
+              summary: "Écart détecté dans la chaîne du journal d'audit"
+
+  # --- Sauvegardes --------------------------------------------------------------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'recallpharma_wal_last_archived_timestamp_seconds{job="api", instance="api:8000"}'
+        values: "0x20"  # dernier archivage à l'instant 0
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ArchivageJournaux
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: ArchivageJournaux
+        exp_alerts:
+          - exp_labels: {job: api, instance: "api:8000", objectif: sauvegardes, priorite: P1, destinataires: astreinte}
+            exp_annotations:
+              summary: "Dernier journal de transactions archivé il y a plus de 10 minutes"
+
+  - interval: 1h
+    input_series:
+      - series: 'recallpharma_backup_last_success_timestamp_seconds{job="sauvegarde"}'
+        values: "0x30"  # dernière sauvegarde réussie à l'instant 0
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: SauvegardeComplete
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: SauvegardeComplete
+        exp_alerts:
+          - exp_labels: {job: sauvegarde, objectif: sauvegardes, priorite: P2, destinataires: astreinte}
+            exp_annotations:
+              summary: "Aucune sauvegarde complète réussie depuis 26 heures"

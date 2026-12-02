@@ -1,0 +1,116 @@
+# Alertes du D11 (ENF-OBS-01, CT-NF-18) : au moins une par objectif de service.
+# Étiquettes : `objectif` (objectif de service protégé), `priorite` (P1 à P3), `destinataires` (liste séparée par
+# des virgules, routée par Alertmanager : astreinte, securite, reglementaire, ia, equipe, direction).
+# Les fiches réflexes (symptôme, diagnostic, action, escalade) sont dans le README, section « Supervision ».
+groups:
+  - name: disponibilite
+    rules:
+      # Deux sondes consécutives en échec : les deux derniers relevés (une minute d'écart) valent 0.
+      - alert: ServiceIndisponible
+        expr: sum_over_time(probe_success{job="sondes"}[2m]) == 0 and count_over_time(probe_success{job="sondes"}[2m]) >= 2
+        labels: {objectif: disponibilite_consultation, priorite: P1, destinataires: astreinte}
+        annotations:
+          summary: "Consultation indisponible : {{ $labels.instance }} échoue à deux sondes consécutives"
+      - alert: BaseIndisponible
+        expr: recallpharma_database_up == 0
+        for: 1m
+        labels: {objectif: disponibilite_consultation, priorite: P1, destinataires: astreinte}
+        annotations:
+          summary: "La base de données ne répond plus à l'API"
+      - alert: ApiInjoignable
+        expr: up{job="api"} == 0
+        for: 1m
+        labels: {objectif: disponibilite_consultation, priorite: P1, destinataires: astreinte}
+        annotations:
+          summary: "L'API ne répond plus à la collecte des métriques"
+      - alert: TauxErreur
+        expr: |
+          sum(rate(recallpharma_http_request_duration_seconds_count{status=~"5.."}[5m]))
+            / sum(rate(recallpharma_http_request_duration_seconds_count[5m])) > 0.01
+        for: 5m
+        labels: {objectif: disponibilite_consultation, priorite: P1, destinataires: astreinte}
+        annotations:
+          summary: "Plus de 1 % de réponses en erreur serveur depuis 5 minutes ({{ $value | humanizePercentage }})"
+      # Budget mensuel de 99,5 % : 216 minutes d'indisponibilité. Alerte si la moitié (108 sondes en échec, une par
+      # minute, sur 30 jours glissants) est consommée avant le 15 du mois. Compter des minutes, et non une moyenne,
+      # évite une fausse alerte quand l'historique est encore court (démarrage de la supervision).
+      - alert: BudgetErreur
+        expr: |
+          count_over_time(probe_success{job="sondes"}[30d]) - sum_over_time(probe_success{job="sondes"}[30d]) > 108
+          and on() day_of_month() < 15
+        labels: {objectif: disponibilite_consultation, priorite: P3, destinataires: equipe}
+        annotations:
+          summary: "La moitié du budget d'indisponibilité du mois est consommée"
+
+  - name: copilot
+    rules:
+      - alert: CopilotIndisponible
+        expr: |
+          sum(increase(recallpharma_copilot_questions_total[1h])) > 0
+          and
+          sum(increase(recallpharma_copilot_questions_total{outcome=~"reponse|abstention"}[1h]))
+            / sum(increase(recallpharma_copilot_questions_total[1h])) < 0.99
+        labels: {objectif: disponibilite_copilot, priorite: P2, destinataires: "ia,astreinte"}
+        annotations:
+          summary: "Moins de 99 % de réponses ou d'abstentions conformes sur une heure"
+      - alert: LatenceCopilot
+        expr: histogram_quantile(0.95, sum by (le) (rate(recallpharma_copilot_complete_seconds_bucket[15m]))) > 15
+        for: 15m
+        labels: {objectif: latence_copilot, priorite: P2, destinataires: ia}
+        annotations:
+          summary: "Réponse complète du Copilot au-delà de 15 s au 95e centile"
+      - alert: LatenceCopilotPremierContenu
+        expr: histogram_quantile(0.5, sum by (le) (rate(recallpharma_copilot_first_content_seconds_bucket[15m]))) > 3
+        for: 15m
+        labels: {objectif: latence_copilot, priorite: P2, destinataires: ia}
+        annotations:
+          summary: "Premier contenu du Copilot au-delà de 3 s en médiane"
+
+  - name: latence
+    rules:
+      - alert: LatenceRecherche
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(recallpharma_http_request_duration_seconds_bucket{route="/v1/search"}[5m]))) > 0.8
+        for: 15m
+        labels: {objectif: latence_recherche, priorite: P2, destinataires: astreinte}
+        annotations:
+          summary: "Recherche au-delà de 800 ms au 95e centile depuis 15 minutes"
+      - alert: LatenceFiche
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(recallpharma_http_request_duration_seconds_bucket{route="/v1/authorisations/{authorisation_id}"}[5m]))) > 0.5
+        for: 15m
+        labels: {objectif: latence_fiche, priorite: P2, destinataires: astreinte}
+        annotations:
+          summary: "Fiche au-delà de 500 ms au 95e centile depuis 15 minutes"
+
+  - name: donnees
+    rules:
+      - alert: Fraicheur
+        expr: recallpharma_freshness_oldest_unpublished_business_days >= 8
+        labels: {objectif: fraicheur, priorite: P2, destinataires: reglementaire}
+        annotations:
+          summary: "Document officiel non publié {{ $value }} jours ouvrés après sa date"
+      - alert: FileValidation
+        expr: recallpharma_validation_oldest_task_business_days > 4
+        labels: {objectif: file_validation, priorite: P2, destinataires: reglementaire}
+        annotations:
+          summary: "Proposition en attente depuis {{ $value }} jours ouvrés dans le circuit de validation"
+      - alert: ChaineAudit
+        expr: recallpharma_audit_chain_intact == 0
+        labels: {objectif: integrite_journal, priorite: P1, destinataires: "securite,astreinte"}
+        annotations:
+          summary: "Écart détecté dans la chaîne du journal d'audit"
+
+  - name: sauvegardes
+    rules:
+      - alert: ArchivageJournaux
+        expr: time() - recallpharma_wal_last_archived_timestamp_seconds > 600
+        labels: {objectif: sauvegardes, priorite: P1, destinataires: astreinte}
+        annotations:
+          summary: "Dernier journal de transactions archivé il y a plus de 10 minutes"
+      # Publié par l'outil de sauvegarde à chaque réussite (fichier texte de node-exporter ou passerelle d'envoi).
+      - alert: SauvegardeComplete
+        expr: time() - recallpharma_backup_last_success_timestamp_seconds > 26 * 3600
+        labels: {objectif: sauvegardes, priorite: P2, destinataires: astreinte}
+        annotations:
+          summary: "Aucune sauvegarde complète réussie depuis 26 heures"

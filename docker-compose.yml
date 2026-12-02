@@ -72,7 +72,9 @@ services:
   api:
     build: ./backend
     profiles: ["app"]
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      RECALLPHARMA_OTLP_ENDPOINT: http://jaeger:4318  # traces de chaque requête (ADR-16)
     ports:
       - "8100:8000"
     volumes:
@@ -102,8 +104,55 @@ services:
     depends_on:
       - api
 
+  # Supervision (D11, CT-NF-18). Traces : Jaeger http://localhost:16686 (profil « app »). Profil « obs » :
+  # Prometheus http://localhost:9090 (règles ops/prometheus/alertes.yml), Alertmanager http://localhost:9093,
+  # sondes blackbox, et récepteur des alertes http://localhost:8102/notifications (une boîte par destinataire).
+  jaeger:
+    image: jaegertracing/all-in-one:1.54
+    profiles: ["app", "obs"]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: ["obs"]
+    volumes:
+      - ./ops/prometheus:/etc/prometheus:ro
+    ports:
+      - "9090:9090"
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.0
+    profiles: ["obs"]
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    volumes:
+      - ./ops/alertmanager:/etc/alertmanager:ro
+    ports:
+      - "9093:9093"
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.25.0
+    profiles: ["obs"]
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./ops/blackbox:/etc/blackbox:ro
+
+  pager:
+    build: ./backend
+    profiles: ["obs"]
+    command: ["uvicorn", "recallpharma.pager.app:app", "--host", "0.0.0.0", "--port", "8002"]
+    environment:
+      RECALLPHARMA_PAGER_FILE: /app/var/pager/notifications.jsonl
+    ports:
+      - "8102:8002"
+    volumes:
+      - pager:/app/var/pager
+
 volumes:
   pgdata:
   ollama:
   documents:
   keycloak-data:
+  pager:

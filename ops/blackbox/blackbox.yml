@@ -1,0 +1,9 @@
+# Sondes de disponibilité de la consultation (D11) : réponse 2xx en moins de 10 s.
+modules:
+  consultation:
+    prober: http
+    timeout: 10s
+    http:
+      valid_status_codes: [200]
+      method: GET
+      preferred_ip_protocol: ip4

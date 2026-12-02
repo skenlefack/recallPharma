@@ -8,8 +8,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
-from sqlalchemy import Select, func, literal, literal_column, or_, select
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, object_session
 
 from recallpharma.api import schemas as s
@@ -17,11 +16,12 @@ from recallpharma.api.problems import Problem
 from recallpharma.config import get_settings
 from recallpharma.db import mapping
 from recallpharma.db import models as m
+from recallpharma.db.documents import cited_by_published
 from recallpharma.db.parameters import effective_at
 from recallpharma.db.session import get_session
 from recallpharma.domain.batch import BatchRecall, check_batch
 from recallpharma.domain.categories import BY_CODE, CATEGORIES, Category
-from recallpharma.domain.curation import CRITICAL_FIELDS, ProposalState
+from recallpharma.domain.curation import CRITICAL_FIELDS
 from recallpharma.domain.evaluation import Assessment, applies_in, assess
 from recallpharma.domain.evidence import field_evidence
 from recallpharma.domain.identifiers import normalise_ma_number
@@ -406,35 +406,12 @@ def _provenance(db: Session, row: m.Authorisation, day: date) -> list[s.FieldSou
     return out
 
 
-def _cited_by_published(db: Session, document_id: int) -> bool:
-    """Un document s'ouvre au public s'il est la source d'une fiche publiée : AMM, donnée citée, rubrique de RCP."""
-    published = m.Authorisation.publication_state == ProposalState.PUBLISHED.value
-    if db.scalar(select(func.count()).where(published, m.Authorisation.source_document_id == document_id)):
-        return True
-    in_provenance = func.jsonb_path_exists(
-        m.Proposal.provenance,
-        literal_column("'$.*.document_id ? (@ == $d)'::jsonpath"),
-        literal({"d": document_id}, JSONB),
-    )
-    if db.scalar(select(func.count()).where(m.Proposal.state == ProposalState.PUBLISHED.value, in_provenance)):
-        return True
-    return bool(
-        db.scalar(
-            select(func.count())
-            .select_from(m.SpcSection)
-            .join(m.SpcVersion, m.SpcVersion.id == m.SpcSection.spc_version_id)
-            .join(m.Authorisation, m.Authorisation.id == m.SpcVersion.authorisation_id)
-            .where(published, m.SpcSection.source_document_id == document_id)
-        )
-    )
-
-
 @router.get("/documents/{document_id}/file", response_class=FileResponse)
 def public_document_file(db: DB, document_id: int) -> FileResponse:
     """CT-RCH-03 : le document cité par une fiche publiée, ouvert dans le navigateur (lien « p. N » de la fiche).
     Un document qui n'est la source d'aucune fiche publiée reste réservé au circuit de validation."""
     doc = db.get(m.SourceDocument, document_id)
-    if doc is None or doc.storage_key is None or not _cited_by_published(db, document_id):
+    if doc is None or doc.storage_key is None or not cited_by_published(db, document_id):
         raise Problem(404, "not_found", "Document introuvable ou non cité par une fiche publiée")
     path = Path(get_settings().storage_dir) / doc.storage_key
     if not path.is_file():

@@ -51,6 +51,13 @@ class Settings(BaseSettings):
     embed_api_key: str | None = None
     embed_timeout_s: float = 5.0  # délai d'un outil (D5)
 
+    # Observabilité (ADR-16, D11). Collecteur OTLP (HTTP) des traces ; vide = traces gardées dans le processus.
+    otlp_endpoint: str | None = None
+    service_name: str = "recallpharma-api"
+    audit_check_interval_s: int = 300  # contrôle de la chaîne d'audit publié dans les métriques
+    # Récepteur des alertes de développement (`recallpharma.pager`) : fichier des notifications reçues.
+    pager_file: str = "var/pager/notifications.jsonl"
+
 
 @lru_cache
 def get_settings() -> Settings:

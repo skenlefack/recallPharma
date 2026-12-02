@@ -13,7 +13,7 @@ COPY migrations ./migrations
 COPY src ./src
 COPY docker/init.sh /usr/local/bin/recallpharma-init
 RUN uv sync --frozen --no-dev && chmod +x /usr/local/bin/recallpharma-init \
-    && useradd --create-home --uid 10001 app && mkdir -p var/documents && chown -R app var
+    && useradd --create-home --uid 10001 app && mkdir -p var/documents var/pager && chown -R app var
 USER app
 
 EXPOSE 8000

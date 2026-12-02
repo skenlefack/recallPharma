@@ -11,7 +11,11 @@ from recallpharma.config import get_settings
 
 @lru_cache
 def get_engine() -> Engine:
-    return create_engine(get_settings().database_url, pool_pre_ping=True)
+    from recallpharma.observability import instrument_engine
+
+    engine = create_engine(get_settings().database_url, pool_pre_ping=True)
+    instrument_engine(engine)  # chaque requête SQL devient une étape de la trace de la requête HTTP
+    return engine
 
 
 def session_factory() -> sessionmaker[Session]:

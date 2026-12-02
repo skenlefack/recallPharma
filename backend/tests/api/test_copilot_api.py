@@ -175,7 +175,15 @@ def test_cop03_each_refinement_is_one_tool_call_and_counts_come_from_the_tool(
     ]
 
 
+def questions(outcome: str) -> float:
+    """Disponibilité du Copilot (D11) : questions comptées par issue dans les métriques."""
+    from prometheus_client import REGISTRY
+
+    return REGISTRY.get_sample_value("recallpharma_copilot_questions_total", {"outcome": outcome}) or 0.0
+
+
 def test_cop04_abstentions(client: TestClient, model: ScriptedModel) -> None:
+    abstentions = questions("abstention")
     cid = conversation(client)
     # Produit inexistant : l'outil ne renvoie rien, aucun produit n'est décrit de mémoire.
     model.plan(("search_authorisations", {"product_name": "Zorglumax"}))
@@ -192,6 +200,7 @@ def test_cop04_abstentions(client: TestClient, model: ScriptedModel) -> None:
     answer = first(ask(client, cid, "Quel traitement choisir pour une vache qui tousse ?"), "answer")
     assert answer["kind"] == "abstention" and answer["reason"] == "diagnostic"
     assert len(model.calls) == before
+    assert questions("abstention") == abstentions + 3  # abstentions conformes
 
 
 def test_rg16_authorised_elsewhere_only(client: TestClient, model: ScriptedModel) -> None:
@@ -263,8 +272,10 @@ def test_english_question_gets_an_english_answer(client: TestClient, model: Scri
 
 
 def test_model_unavailable_degrades_to_a_message(client: TestClient, model: ScriptedModel) -> None:
+    failures = questions("echec")
     model.replies.append(ModelUnavailable("délai dépassé"))
     events = ask(client, conversation(client), "Produits à base d'ivermectine ?")
+    assert questions("echec") == failures + 1
     assert first(events, "error") == {"code": "copilot_unavailable", "message": cp.UNAVAILABLE}
     assert "done" in [n for n, _ in events]
 

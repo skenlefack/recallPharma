@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from recallpharma import observability
 from recallpharma.db.audit import record
 from recallpharma.db.session import session_factory
 from recallpharma.domain.curation import ScopeError, WorkflowError
 
 PROBLEM = "application/problem+json"
+log = logging.getLogger("recallpharma")
 
 WORKFLOW_STATUS = {
     "not_found": 404,
@@ -75,6 +79,22 @@ def install(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         return _response(exc.status_code, "http", str(exc.detail), None, request.url.path)
+
+    @app.exception_handler(OperationalError)
+    async def _database_down(request: Request, exc: OperationalError) -> JSONResponse:
+        """Base injoignable (CT-NF-18) : 503 avec l'identifiant de trace, qui relie la plainte à la panne."""
+        tid = observability.record_failure(exc)
+        log.error("base injoignable : %s %s (trace %s) : %s", request.method, request.url.path, tid, type(exc).__name__)
+        response = _response(
+            503,
+            "database_unavailable",
+            "Service momentanément indisponible",
+            "La base de données ne répond pas. Réessayer dans quelques instants.",
+            request.url.path,
+            trace_id=tid,
+        )
+        response.headers["Retry-After"] = "30"
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:

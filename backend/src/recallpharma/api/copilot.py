@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -21,6 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from recallpharma import observability
 from recallpharma.api import registry
 from recallpharma.api.auth import Identity, IdentityDep, mint_delegated
 from recallpharma.api.problems import Problem
@@ -379,6 +381,7 @@ def ask(
 def _relay(gateway: httpx.Client, conversation_id: uuid.UUID, request: dict[str, Any]) -> Iterator[str]:
     payload: dict[str, Any] = {}
     trace: dict[str, Any] | None = None
+    start = time.perf_counter()
     try:
         with gateway.stream("POST", "/v1/answer", json=request) as res:
             if res.status_code != 200:
@@ -387,12 +390,21 @@ def _relay(gateway: httpx.Client, conversation_id: uuid.UUID, request: dict[str,
                 if name == "trace":
                     trace = data
                     continue
+                if name == "records" and "records" not in payload:
+                    observability.COPILOT_FIRST_CONTENT.observe(time.perf_counter() - start)
                 if name in ("records", "answer", "error"):
                     payload[name] = data
                 yield _event(name, data)
     except (httpx.HTTPError, json.JSONDecodeError):
         payload["error"] = {"code": "copilot_unavailable", "message": cp.UNAVAILABLE}
         yield _event("error", payload["error"])
+    # Disponibilité du Copilot (D11) : une réponse ou une abstention contrôlée est conforme, une erreur ne l'est pas.
+    if "answer" in payload:
+        observability.COPILOT_COMPLETE.observe(time.perf_counter() - start)
+        kind = "abstention" if payload["answer"].get("kind") == "abstention" else "reponse"
+        observability.COPILOT_QUESTIONS.labels(kind).inc()
+    else:
+        observability.COPILOT_QUESTIONS.labels("echec").inc()
     message_id = _store(conversation_id, request["jurisdiction"], payload, trace)
     yield _event("done", {"message_id": str(message_id)})
 

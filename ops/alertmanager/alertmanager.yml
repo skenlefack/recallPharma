@@ -1,0 +1,46 @@
+# Acheminement des alertes vers leurs destinataires (D11). Une alerte peut viser plusieurs destinataires
+# (`destinataires: "securite,astreinte"`) : chaque route laisse passer l'alerte à la suivante (continue).
+# En développement et en recette, chaque destinataire est une boîte du récepteur `pager` ; en production, l'astreinte
+# pointe vers l'outil d'astreinte (appel et SMS), les autres vers la messagerie de l'équipe concernée.
+route:
+  receiver: astreinte  # filet : une alerte sans destinataire connu va à l'astreinte
+  group_by: [alertname, instance]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['destinataires=~"(.*,)?astreinte(,.*)?"']
+      receiver: astreinte
+      continue: true
+      routes:
+        - matchers: [priorite="P1"]
+          repeat_interval: 1h
+    - matchers: ['destinataires=~"(.*,)?securite(,.*)?"']
+      receiver: securite
+      continue: true
+    - matchers: ['destinataires=~"(.*,)?reglementaire(,.*)?"']
+      receiver: reglementaire
+      continue: true
+    - matchers: ['destinataires=~"(.*,)?ia(,.*)?"']
+      receiver: ia
+      continue: true
+    - matchers: ['destinataires=~"(.*,)?equipe(,.*)?"']
+      receiver: equipe
+      continue: true
+    - matchers: ['destinataires=~"(.*,)?direction(,.*)?"']
+      receiver: direction
+      continue: true
+
+receivers:
+  - name: astreinte
+    webhook_configs: [{url: http://pager:8002/alertmanager/astreinte, send_resolved: true}]
+  - name: securite
+    webhook_configs: [{url: http://pager:8002/alertmanager/securite, send_resolved: true}]
+  - name: reglementaire
+    webhook_configs: [{url: http://pager:8002/alertmanager/reglementaire, send_resolved: true}]
+  - name: ia
+    webhook_configs: [{url: http://pager:8002/alertmanager/ia, send_resolved: true}]
+  - name: equipe
+    webhook_configs: [{url: http://pager:8002/alertmanager/equipe, send_resolved: true}]
+  - name: direction
+    webhook_configs: [{url: http://pager:8002/alertmanager/direction, send_resolved: true}]
