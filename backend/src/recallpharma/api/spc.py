@@ -20,6 +20,7 @@ from recallpharma.api import schemas as s
 from recallpharma.api.problems import Problem
 from recallpharma.db import mapping
 from recallpharma.db import models as m
+from recallpharma.db.history import spc_in_force
 from recallpharma.db.session import get_session
 from recallpharma.domain.evaluation import applies_in
 from recallpharma.domain.passages import RUBRICS
@@ -87,11 +88,12 @@ class PassagesOut(BaseModel):
 
 
 def _latest(row: m.Authorisation) -> m.SpcVersion | None:
-    return row.spc_versions[-1] if row.spc_versions else None
+    """RCP en vigueur aujourd'hui (une version datée plus tard ne s'applique pas encore)."""
+    return spc_in_force(row, registry.resolve_as_of(None))
 
 
 def searchable(db: Session, jurisdiction: str, ma_ids: list[str] | None) -> dict[int, m.Authorisation]:
-    """Versions de RCP admises : dernière version des AMM publiées qui valent dans la juridiction (RG-05)."""
+    """Versions de RCP admises : version en vigueur des AMM publiées qui valent dans la juridiction (RG-05)."""
     if db.get(m.Jurisdiction, jurisdiction) is None:
         raise Problem(422, "jurisdiction_not_covered", f"Juridiction non couverte : {jurisdiction}")
     stmt = select(m.Authorisation).where(m.Authorisation.publication_state == "publiée")
@@ -134,7 +136,7 @@ def find_passages(
                 ma_number=row.ma_number,
                 product=row.product.name,
                 jurisdiction=row.jurisdiction_code,
-                spc_version=row.spc_versions[-1].version_label,
+                spc_version=next(v.version_label for v in row.spc_versions if v.id == sec.spc_version_id),
                 rubric=sec.rubric,
                 language=sec.language,
                 title=sec.title,
@@ -200,9 +202,11 @@ def spc_passages(
 
 
 @router.get("/authorisations/{authorisation_id}/spc/sections", response_model=list[SectionText])
-def list_sections(db: DB, authorisation_id: str) -> list[SectionText]:
-    """Texte complet du RCP en vigueur, rubrique par rubrique, dans chacune de ses langues (ordre du document)."""
-    spc = _latest(registry._published(db, authorisation_id))
+def list_sections(db: DB, authorisation_id: str, version: str | None = None) -> list[SectionText]:
+    """Texte complet du RCP en vigueur, ou de la version demandée (`v1`…), rubrique par rubrique, dans chacune de ses
+    langues (ordre du document)."""
+    row = registry._published(db, authorisation_id)
+    spc = next((v for v in row.spc_versions if v.version_label == version), None) if version else _latest(row)
     if spc is None:
         raise Problem(404, "spc_not_available", registry.NO_SPC)
     return [

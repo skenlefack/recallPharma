@@ -236,7 +236,8 @@ export interface paths {
         };
         /**
          * List Sections
-         * @description Texte complet du RCP en vigueur, rubrique par rubrique, dans chacune de ses langues (ordre du document).
+         * @description Texte complet du RCP en vigueur, ou de la version demandée (`v1`…), rubrique par rubrique, dans chacune de ses
+         *     langues (ordre du document).
          */
         get: operations["list_sections_v1_authorisations__authorisation_id__spc_sections_get"];
         put?: never;
@@ -2460,6 +2461,11 @@ export interface components {
             spc: components["schemas"]["SpcOut"] | null;
             /** Spc Notice */
             spc_notice: string | null;
+            /**
+             * Spc Versions
+             * @default []
+             */
+            spc_versions: components["schemas"]["SpcVersionRef"][];
             source: components["schemas"]["SourceOut"] | null;
             /**
              * Provenance
@@ -2791,6 +2797,11 @@ export interface components {
         SpcOut: {
             /** Version Label */
             version_label: string;
+            /**
+             * Valid From
+             * Format: date
+             */
+            valid_from: string;
             /** Languages */
             languages: string[];
             /** Posology */
@@ -2822,6 +2833,26 @@ export interface components {
             page?: number | null;
             /** Document Id */
             document_id?: number | null;
+        };
+        /**
+         * SpcVersionRef
+         * @description Une version du RCP : les anciennes restent consultables à une date antérieure (CT-REF-05).
+         */
+        SpcVersionRef: {
+            /** Version Label */
+            version_label: string;
+            /**
+             * Valid From
+             * Format: date
+             */
+            valid_from: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Shown */
+            shown: boolean;
         };
         /** SubstanceCandidate */
         SubstanceCandidate: {
@@ -3429,7 +3460,9 @@ export interface operations {
     };
     list_sections_v1_authorisations__authorisation_id__spc_sections_get: {
         parameters: {
-            query?: never;
+            query?: {
+                version?: string | null;
+            };
             header?: never;
             path: {
                 authorisation_id: string;

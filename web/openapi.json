@@ -735,7 +735,7 @@
           "rcp"
         ],
         "summary": "List Sections",
-        "description": "Texte complet du RCP en vigueur, rubrique par rubrique, dans chacune de ses langues (ordre du document).",
+        "description": "Texte complet du RCP en vigueur, ou de la version demandée (`v1`…), rubrique par rubrique, dans chacune de ses\nlangues (ordre du document).",
         "operationId": "list_sections_v1_authorisations__authorisation_id__spc_sections_get",
         "parameters": [
           {
@@ -745,6 +745,22 @@
             "schema": {
               "type": "string",
               "title": "Authorisation Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
             }
           }
         ],
@@ -9114,6 +9130,14 @@
             ],
             "title": "Spc Notice"
           },
+          "spc_versions": {
+            "items": {
+              "$ref": "#/components/schemas/SpcVersionRef"
+            },
+            "type": "array",
+            "title": "Spc Versions",
+            "default": []
+          },
           "source": {
             "anyOf": [
               {
@@ -10121,6 +10145,11 @@
             "type": "string",
             "title": "Version Label"
           },
+          "valid_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Valid From"
+          },
           "languages": {
             "items": {
               "type": "string"
@@ -10174,6 +10203,7 @@
         "type": "object",
         "required": [
           "version_label",
+          "valid_from",
           "languages",
           "posology",
           "contraindications",
@@ -10233,6 +10263,37 @@
         ],
         "title": "SpcSectionIn",
         "description": "Rubrique du RCP telle qu'elle figure dans le document (extraite puis relue par le préparateur)."
+      },
+      "SpcVersionRef": {
+        "properties": {
+          "version_label": {
+            "type": "string",
+            "title": "Version Label"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Valid From"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          },
+          "shown": {
+            "type": "boolean",
+            "title": "Shown"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version_label",
+          "valid_from",
+          "recorded_at",
+          "shown"
+        ],
+        "title": "SpcVersionRef",
+        "description": "Une version du RCP : les anciennes restent consultables à une date antérieure (CT-REF-05)."
       },
       "SubstanceCandidate": {
         "properties": {

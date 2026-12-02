@@ -22,6 +22,7 @@ from recallpharma.api.auth import DelegationDep
 from recallpharma.api.problems import Problem
 from recallpharma.db import mapping
 from recallpharma.db import models as m
+from recallpharma.db.history import spc_in_force
 from recallpharma.db.session import get_session
 from recallpharma.domain.comparison import Entry, compare
 from recallpharma.domain.evaluation import applies_in
@@ -134,7 +135,7 @@ def _jurisdiction(db: Session, code: str) -> m.Jurisdiction:
 
 def _row(row: m.Authorisation, day: date, requested: str) -> CopilotRow:
     a = registry._assess(row, day)
-    spc = row.spc_versions[-1] if row.spc_versions else None
+    spc = spc_in_force(row, day)
     p = row.product
     return CopilotRow(
         id=row.id,

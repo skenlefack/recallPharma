@@ -17,7 +17,7 @@ from recallpharma.config import get_settings
 from recallpharma.db import mapping
 from recallpharma.db import models as m
 from recallpharma.db.documents import cited_by_published
-from recallpharma.db.history import snapshot, versions
+from recallpharma.db.history import snapshot, spc_in_force, versions
 from recallpharma.db.parameters import effective_at
 from recallpharma.db.session import get_session
 from recallpharma.domain.batch import BatchRecall, check_batch
@@ -25,7 +25,7 @@ from recallpharma.domain.categories import BY_CODE, CATEGORIES, Category
 from recallpharma.domain.curation import CRITICAL_FIELDS
 from recallpharma.domain.evaluation import Assessment, applies_in, assess
 from recallpharma.domain.evidence import field_evidence
-from recallpharma.domain.history import Version, changes, version_at
+from recallpharma.domain.history import Version, changes, known, version_at
 from recallpharma.domain.identifiers import normalise_ma_number
 from recallpharma.domain.model import Source, SourceNature
 from recallpharma.domain.parameters import Effective
@@ -306,7 +306,7 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
     history = versions(db, row.id)
     version = version_at(history, day, known_at)
     attrs = dict(version.values) if version else snapshot(row)
-    spc = row.spc_versions[-1] if row.spc_versions else None
+    spc = spc_in_force(row, day, known_at)
     alerts = db.scalars(
         select(m.SafetyNotice)
         .where(m.SafetyNotice.authorisation_ids.contains([row.id]), m.SafetyNotice.published_at <= day)
@@ -368,6 +368,7 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
         assessment=_assessment_out(_assess(row, day, known_at, version=version)),
         spc=s.SpcOut(
             version_label=spc.version_label,
+            valid_from=spc.valid_from,
             languages=spc.languages,
             posology=spc.posology,
             contraindications=spc.contraindications,
@@ -377,6 +378,15 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
         if spc
         else None,
         spc_notice=None if spc else NO_SPC,
+        spc_versions=[
+            s.SpcVersionRef(
+                version_label=v.version_label,
+                valid_from=v.valid_from,
+                recorded_at=v.recorded_at,
+                shown=spc is not None and v.id == spc.id,
+            )
+            for v in known(row.spc_versions, known_at)
+        ],
         source=s.SourceOut(
             nature=row.source.nature,
             title=row.source.title,
@@ -385,7 +395,7 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
         )
         if row.source
         else None,
-        provenance=_provenance(db, row, day),
+        provenance=_provenance(db, row, day, spc),
         history=[
             s.ChangeOut(
                 field=ch.field,
@@ -401,10 +411,9 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
     )
 
 
-def _provenance(db: Session, row: m.Authorisation, day: date) -> list[s.FieldSourceOut]:
-    """CT-RCH-03 : pour chaque donnée critique, le document et la page cités par la proposition publiée, sinon la
-    source de la fiche ; le niveau de preuve est calculé avec cette source (RG-14)."""
-    spc = row.spc_versions[-1] if row.spc_versions else None
+def _provenance(db: Session, row: m.Authorisation, day: date, spc: m.SpcVersion | None) -> list[s.FieldSourceOut]:
+    """CT-RCH-03 : pour chaque donnée critique, le document et la page cités par la proposition qui a publié le RCP
+    affiché, sinon la source de la fiche ; le niveau de preuve est calculé avec cette source (RG-14)."""
     proposal = db.get(m.Proposal, spc.proposal_id) if spc and spc.proposal_id else None
     cited = proposal.provenance if proposal else {}
     params = parameters(db, day)
@@ -476,7 +485,7 @@ def withdrawal_end(db: DB, authorisation_id: str, body: s.WithdrawalRequest) -> 
     row = _published(db, authorisation_id)
     if body.last_administration.tzinfo is None:
         raise Problem(422, "naive_datetime", "La date de dernière administration doit porter son fuseau horaire")
-    spc = row.spc_versions[-1] if row.spc_versions else None
+    spc = spc_in_force(row, resolve_as_of(None))
     if spc is None:
         raise Problem(404, "no_spc", NO_SPC)
     banners = check_use(restrictions_from(spc.restrictions), body.species, body.production_category, body.commodity)
@@ -527,7 +536,7 @@ def withdrawal_end(db: DB, authorisation_id: str, body: s.WithdrawalRequest) -> 
 def use_check(db: DB, authorisation_id: str, body: s.UseCheckRequest) -> s.UseCheckResponse:
     """RG-17 : l'usage demandé (espèce, catégorie de production, denrée) est-il interdit par le RCP ?"""
     row = _published(db, authorisation_id)
-    spc = row.spc_versions[-1] if row.spc_versions else None
+    spc = spc_in_force(row, resolve_as_of(None))
     if spc is None:
         raise Problem(404, "no_spc", NO_SPC)
     restrictions = restrictions_from(spc.restrictions)

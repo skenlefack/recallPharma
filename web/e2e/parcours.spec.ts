@@ -154,7 +154,7 @@ test("connexion : un compte sans rôle de validation ne peut pas préparer, la d
 });
 
 /** C ressaisit à l'aveugle les champs du circuit (écritures différentes mais concordantes), puis la fiche est publiée. */
-async function blindEntry(page: Page, url: string, maNumber: string) {
+async function blindEntry(page: Page, url: string, maNumber: string, meatDays = "30") {
   await login(page, "cpt-07");
   await page.goto(url);
   await expect(page.getByText("masqué pour la ressaisie").first()).toBeVisible();
@@ -166,12 +166,12 @@ async function blindEntry(page: Page, url: string, maNumber: string) {
   await blind.getByLabel("Espèce", { exact: true }).fill("bovins");
   await blind.getByLabel("Denrée", { exact: true }).fill("viande et abats");
   await blind.getByLabel("Voie", { exact: true }).fill("IM");
-  await blind.getByLabel("Valeur", { exact: true }).fill("30");
+  await blind.getByLabel("Valeur", { exact: true }).fill(meatDays);
   await blind.getByRole("button", { name: "Enregistrer la ressaisie" }).click();
   await expect(page.locator("h1 .badge")).toHaveText("publiée");
 }
 
-test("circuit A → B → C : une nouvelle AMM est publiée après double validation, puis change de titulaire (CT-REF-07)", async ({ page }) => {
+test("circuit A → B → C : une nouvelle AMM est publiée après double validation, puis change de titulaire et de RCP (CT-REF-07, CT-REF-05)", async ({ page }) => {
   test.setTimeout(300_000);
   const stamp = Date.now().toString().slice(-6);
   const maNumber = `PA-V-2027-E${stamp}`;
@@ -278,6 +278,7 @@ test("circuit A → B → C : une nouvelle AMM est publiée après double valida
   const update = card(page, "AMM");
   await update.getByLabel("Titulaire", { exact: true }).fill("Gamma Vétérinaire (fictif)");
   await update.getByLabel("Date d'effet des modifications (vide : publication)").fill("2027-09-01");
+  await card(page, "RCP").getByLabel("Valeur", { exact: true }).fill("35"); // nouvelle version du RCP
   await page.getByRole("button", { name: "Appliquer à tous les champs" }).click(); // la décision de transfert
   await page.getByRole("button", { name: "Enregistrer (remet la revue à zéro)" }).click();
   await page.getByRole("button", { name: "Soumettre" }).click();
@@ -294,7 +295,7 @@ test("circuit A → B → C : une nouvelle AMM est publiée après double valida
   for (const box of await page.getByRole("checkbox").all()) await box.check();
   await page.getByRole("button", { name: "Valider" }).click();
   await expect(page.locator("h1 .badge")).toHaveText("en seconde validation");
-  await blindEntry(page, updateUrl, maNumber);
+  await blindEntry(page, updateUrl, maNumber, "35");
 
   // La fiche montre le nouveau titulaire, l'historique garde l'ancien ; la veille de l'effet, l'ancien est restitué.
   await page.goto(sheetUrl);
@@ -306,6 +307,16 @@ test("circuit A → B → C : une nouvelle AMM est publiée après double valida
   await change.getByRole("link", { name: "2027-09-01" }).click();
   await expect(page).toHaveURL(/as_of=2027-08-31/);
   await expect(page.locator("#reglementation dd").filter({ hasText: "Laboratoires Alpha (fictif)" })).toBeVisible();
+
+  // CT-REF-05 : le RCP v2 (35 jours) s'affiche ; la v1 (30 jours) reste consultable depuis la fiche.
+  await page.goto(sheetUrl);
+  const rcp2 = page.locator("#rcp");
+  await expect(rcp2).toContainText("Version v2, en vigueur depuis le 2027-09-01");
+  await expect(rcp2.locator("tbody tr", { hasText: "viande et abats" }).first()).toContainText("35 jours");
+  await rcp2.getByRole("link", { name: "v1 (dès le 2027-08-15)" }).click();
+  await expect(page).toHaveURL(/as_of=2027-08-15/);
+  await expect(page.locator("#rcp")).toContainText("Version v1, en vigueur depuis le 2027-08-15");
+  await expect(page.locator("#rcp tbody tr", { hasText: "viande et abats" }).first()).toContainText("30 jours");
 });
 
 test("RCP : les rubriques sont extraites du PDF déposé, relues, puis jointes à la proposition", async ({ page }) => {

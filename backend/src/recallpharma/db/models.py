@@ -238,6 +238,9 @@ class SpcVersion(Base):
     posology: Mapped[str | None] = mapped_column(Text)
     contraindications: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     proposal_id: Mapped[int | None] = mapped_column(ForeignKey("reg.proposal.id"))
+    # CT-REF-05 : une nouvelle version ne remplace pas l'ancienne ; la fiche au `as_of` montre celle alors en vigueur.
+    valid_from: Mapped[date] = mapped_column(Date)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     withdrawal_periods: Mapped[list[WithdrawalPeriod]] = relationship(lazy="selectin")
     sections: Mapped[list[SpcSection]] = relationship(lazy="selectin", order_by="SpcSection.id")

@@ -42,7 +42,7 @@ export default async function SheetPage({ params, searchParams }: Props) {
   const { identity, regulation, assessment, spc } = sheet;
   // Texte d'origine du RCP, rubrique par rubrique : affiché dans sa langue, jamais traduit ni transposé (RG-06).
   const sections = spc
-    ? await api<Schemas["SectionText"][]>(`/v1/authorisations/${encodeURIComponent(id)}/spc/sections`).catch(() => [])
+    ? await api<Schemas["SectionText"][]>(`/v1/authorisations/${encodeURIComponent(id)}/spc/sections${query({ version: spc.version_label })}`).catch(() => [])
     : [];
   const languages = [...new Set(sections.map((s) => s.language))];
   const source = Object.fromEntries(sheet.provenance.map((f) => [f.field, f])); // CT-RCH-03
@@ -243,8 +243,27 @@ export default async function SheetPage({ params, searchParams }: Props) {
           <div className="stack">
             <div className="card">
               <p className="muted small" style={{ marginTop: 0 }}>
-                Version {spc.version_label} · langues : {spc.languages.join(", ")}
+                Version {spc.version_label}, en vigueur depuis le {spc.valid_from} · langues : {spc.languages.join(", ")}
               </p>
+              {sheet.spc_versions.length > 1 && (
+                <p className="small" style={{ marginTop: 0 }}>
+                  Versions du RCP :{" "}
+                  {sheet.spc_versions.map((v, i) => (
+                    <span key={v.version_label}>
+                      {i > 0 && " · "}
+                      {v.shown ? (
+                        <strong>
+                          {v.version_label} (affichée, dès le {v.valid_from})
+                        </strong>
+                      ) : (
+                        <Link href={`/amm/${encodeURIComponent(sheet.public_id)}${query({ as_of: v.valid_from, known_at })}`}>
+                          {v.version_label} ({v.valid_from > sheet.as_of ? `à partir du ${v.valid_from}, pas encore en vigueur` : `dès le ${v.valid_from}`})
+                        </Link>
+                      )}
+                    </span>
+                  ))}
+                </p>
+              )}
               {spc.posology && (
                 <p>
                   <strong>Posologie :</strong> {spc.posology}

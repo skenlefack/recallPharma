@@ -245,10 +245,10 @@ def publish(session: Session, proposal: m.Proposal, today: date) -> m.Authorisat
     session.flush()
     # EXF-REF-07 : les anciennes valeurs restent à l'historique. Une AMM nouvelle vaut depuis son octroi ; une mise à
     # jour, depuis la date d'effet déclarée (transfert de titulaire, par exemple), sinon depuis sa publication.
+    effective = row.grant_date if created else _d(data.get("effective_from")) or today
     latest = versions(session, row.id)
     if created or not latest or latest[-1].values != snapshot(row):
-        valid_from = row.grant_date if created else _d(data.get("effective_from")) or today
-        record_version(session, row, valid_from, proposal.id)
+        record_version(session, row, effective, proposal.id)
 
     known = {(e.type, e.decision_date.isoformat(), e.effective_date.isoformat()) for e in row.events}
     for e in data.get("events") or []:
@@ -277,6 +277,7 @@ def publish(session: Session, proposal: m.Proposal, today: date) -> m.Authorisat
             contraindications=list(spc.get("contraindications") or []),
             restrictions=list(spc.get("restrictions") or []),
             proposal_id=proposal.id,
+            valid_from=effective,  # CT-REF-05 : la version précédente reste en vigueur avant cette date
         )
         version.withdrawal_periods = [
             m.WithdrawalPeriod(

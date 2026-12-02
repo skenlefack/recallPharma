@@ -122,11 +122,21 @@ class WithdrawalOut(BaseModel):
 
 class SpcOut(BaseModel):
     version_label: str
+    valid_from: date  # date d'effet de cette version (CT-REF-05)
     languages: list[str]
     posology: str | None
     contraindications: list[str]
     withdrawal_periods: list[WithdrawalOut]
     restrictions: list[dict[str, str | None]]
+
+
+class SpcVersionRef(BaseModel):
+    """Une version du RCP : les anciennes restent consultables à une date antérieure (CT-REF-05)."""
+
+    version_label: str
+    valid_from: date
+    recorded_at: datetime
+    shown: bool  # version affichée sur la fiche, en vigueur au `as_of`
 
 
 class SourceOut(BaseModel):
@@ -192,6 +202,7 @@ class ProductSheet(BaseModel):
     assessment: AssessmentOut
     spc: SpcOut | None
     spc_notice: str | None  # RG-06
+    spc_versions: list[SpcVersionRef] = []
     source: SourceOut | None
     provenance: list[FieldSourceOut] = []  # une entrée par donnée critique (RG-09, RG-14)
     history: list[ChangeOut] = []  # modifications des attributs, connues au `known_at` (EXF-REF-07)

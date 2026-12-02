@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Protocol
 
 # Attributs versionnés, avec leur libellé. Le produit (nom, forme, composition) et le RCP ont leurs propres versions.
 FIELDS: dict[str, str] = {
@@ -24,6 +24,16 @@ FIELDS: dict[str, str] = {
     "expiry_date": "Échéance",
     "renewal_pending": "Renouvellement en instance",
 }
+
+
+class Dated(Protocol):
+    """Ce qui a une date d'effet et un instant d'enregistrement : version d'attributs, version de RCP."""
+
+    @property
+    def valid_from(self) -> date: ...
+
+    @property
+    def recorded_at(self) -> datetime: ...
 
 
 @dataclass(frozen=True)
@@ -45,13 +55,13 @@ class Change:
     proposal_id: int | None
 
 
-def known(versions: Iterable[Version], known_at: date | None) -> list[Version]:
+def known[D: Dated](versions: Iterable[D], known_at: date | None) -> list[D]:
     """Versions enregistrées au plus tard le jour `known_at` (toutes si None), dans l'ordre réglementaire."""
     kept = [v for v in versions if known_at is None or v.recorded_at.date() <= known_at]
     return sorted(kept, key=lambda v: (v.valid_from, v.recorded_at))
 
 
-def version_at(versions: Sequence[Version], as_of: date, known_at: date | None = None) -> Version | None:
+def version_at[D: Dated](versions: Sequence[D], as_of: date, known_at: date | None = None) -> D | None:
     """Version en vigueur le jour `as_of`, telle que connue le jour `known_at`.
 
     Deux versions valant à partir du même jour : la plus récemment enregistrée l'emporte (correction). Avant la

@@ -526,6 +526,85 @@ def test_duplicate_is_refused_and_the_public_id_of_the_first_is_stable_ct_ref_04
         )
 
 
+def test_spc_keeps_zero_prohibited_and_value_apart_and_old_versions_stay_viewable_ct_ref_05(
+    client: TestClient, document_id: int
+) -> None:
+    base = new_payload()
+    meat = {"species": "bovins", "commodity": "viande et abats", "route": "IM", "kind": "valeur", "unit": "jour"}
+    periods = [
+        {**meat, "value": "28"},
+        {"species": "bovins", "commodity": "lait", "route": "IM", "kind": "valeur", "value": "0", "unit": "jour"},
+        {"species": "ovins", "commodity": "lait", "route": "IM", "kind": "interdit"},
+    ]
+    payload = {
+        **base,
+        "ma_number": "PA-V-2027-0105",
+        "product": {**base["product"], "target_species": ["bovins", "ovins"]},
+        "spc": {**base["spc"], "withdrawal_periods": periods},
+    }
+    pid = client.post(
+        "/v1/curation/proposals", headers=as_user(A), json={"payload": payload, "provenance": provenance(document_id)}
+    ).json()["id"]
+    ma_id = publish_through_circuit(client, pid, payload)["authorisation_id"]
+
+    def new_version(value: str, effective_from: str) -> None:
+        update = client.post(f"/v1/curation/authorisations/{ma_id}/proposals", headers=as_user(A)).json()
+        spc = {**update["payload"]["spc"], "withdrawal_periods": [{**meat, "value": value}, *periods[1:]]}
+        changed = {**update["payload"], "spc": spc, "effective_from": effective_from}
+        r = client.put(
+            f"/v1/curation/proposals/{update['id']}",
+            headers=as_user(A),
+            json={"payload": changed, "provenance": provenance(document_id), "expected_revision": update["revision"]},
+        )
+        assert r.status_code == 200, r.text
+        publish_through_circuit(client, update["id"], changed)
+
+    def sheet(**params: str) -> dict[str, Any]:
+        return dict(client.get(f"/v1/authorisations/{ma_id}", params=params).json())
+
+    def shown(**params: str) -> tuple[str, list[tuple[str, str, str, str | None]]]:
+        spc = sheet(**params)["spc"]
+        return spc["version_label"], [
+            (w["species"], w["commodity"], w["kind"], w["value"] and str(float(w["value"])))
+            for w in spc["withdrawal_periods"]
+        ]
+
+    # RG-08 : 28 jours, zéro jour et usage interdit restent trois situations distinctes.
+    assert shown() == (
+        "v1",
+        [
+            ("bovins", "viande et abats", "valeur", "28.0"),
+            ("bovins", "lait", "valeur", "0.0"),
+            ("ovins", "lait", "interdit", None),
+        ],
+    )
+    end = f"/v1/authorisations/{ma_id}/withdrawal-end"
+    body = {"route": "IM", "last_administration": "2027-09-07T14:30:00+01:00"}
+    outcomes = {
+        (sp, c): client.post(end, json={**body, "species": sp, "commodity": c}).json()["outcome"]
+        for sp, c in (("bovins", "viande et abats"), ("bovins", "lait"), ("ovins", "lait"))
+    }
+    assert outcomes == {
+        ("bovins", "viande et abats"): "calculé",
+        ("bovins", "lait"): "aucun temps d'attente",
+        ("ovins", "lait"): "usage interdit",
+    }
+
+    # Nouvelle version, effective au 1er septembre, publiée le 7 : l'ancienne reste consultable à une date antérieure.
+    new_version("35", "2027-09-01")
+    assert shown()[0] == "v2" and shown()[1][0][3] == "35.0"
+    before = shown(as_of="2027-08-31")
+    assert before[0] == "v1" and before[1][0][3] == "28.0" and before[1][1:] == shown()[1][1:]
+
+    # Version datée plus tard : annoncée, mais la fiche et le calcul d'aujourd'hui gardent la version en vigueur.
+    new_version("42", "2027-12-01")
+    refs = [(v["version_label"], v["valid_from"], v["shown"]) for v in sheet()["spc_versions"]]
+    assert refs == [("v1", "2027-08-15", False), ("v2", "2027-09-01", True), ("v3", "2027-12-01", False)]
+    assert shown()[0] == "v2" and shown(as_of="2027-12-01")[1][0][3] == "42.0"
+    meat_end = client.post(end, json={**body, "species": "bovins", "commodity": "viande et abats"}).json()
+    assert meat_end["period"]["value"] in ("35", "35.000") and meat_end["earliest"].startswith("2027-10-13")
+
+
 def test_community_authorisation_is_valid_in_each_member_state_and_nowhere_else_ct_ref_06(
     client: TestClient, document_id: int
 ) -> None:

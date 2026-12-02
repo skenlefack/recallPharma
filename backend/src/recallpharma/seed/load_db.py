@@ -184,6 +184,8 @@ def load_a10(session: Session) -> int:
                 version_label=spc["version_label"],
                 languages=spc["languages"],
                 restrictions=spc.get("restrictions", []),
+                valid_from=ma.grant_date,
+                recorded_at=datetime.combine(ma.grant_date, time.min, tzinfo=UTC),
             )
             version.withdrawal_periods = [
                 m.WithdrawalPeriod(

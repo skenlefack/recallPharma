@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from recallpharma.db import models as m
-from recallpharma.domain.history import Version
+from recallpharma.domain.history import Version, version_at
 
 
 def snapshot(row: m.Authorisation) -> dict[str, Any]:
@@ -52,3 +52,9 @@ def versions(session: Session, authorisation_id: str) -> list[Version]:
         .order_by(m.AuthorisationVersion.id)
     )
     return [Version(r.valid_from, r.recorded_at, r.values, r.proposal_id) for r in rows]
+
+
+def spc_in_force(row: m.Authorisation, day: date, known_at: date | None = None) -> m.SpcVersion | None:
+    """RCP en vigueur le jour `day`, tel que connu le jour `known_at` (CT-REF-05) : une version datée plus tard ne
+    s'applique pas encore, la précédente reste celle de la fiche et des calculs."""
+    return version_at(row.spc_versions, day, known_at)
