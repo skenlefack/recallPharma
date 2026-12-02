@@ -387,6 +387,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/curation/verification-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Verification Tasks
+         * @description Tâches de vérification du cycle de vie à la date demandée (D3, CT-REF-08) : échéance dépassée sans
+         *     renouvellement, suspension au-delà de son échéance prévue. Une revérification publiée depuis les clôt.
+         */
+        get: operations["verification_tasks_v1_curation_verification_tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/curation/authorisations/{authorisation_id}/proposals": {
         parameters: {
             query?: never;
@@ -2966,6 +2987,30 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** VerificationTaskOut */
+        VerificationTaskOut: {
+            /** Authorisation Id */
+            authorisation_id: string;
+            /** Public Id */
+            public_id: string;
+            /** Ma Number */
+            ma_number: string;
+            /** Product */
+            product: string;
+            /** Jurisdiction */
+            jurisdiction: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /** Message */
+            message: string;
+            /** Proposal Id */
+            proposal_id: number | null;
+        };
         /** Vocabulary */
         Vocabulary: {
             /** Jurisdictions */
@@ -3782,6 +3827,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verification_tasks_v1_curation_verification_tasks_get: {
+        parameters: {
+            query?: {
+                as_of?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerificationTaskOut"][];
                 };
             };
             /** @description Validation Error */

@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PageBanner } from "@/components/PageBanner";
+import { ProposeUpdateButton } from "@/components/SheetTools";
 
-import { type Proposal, api, currentAccount } from "@/lib/api";
+import { type Proposal, type Schemas, api, currentAccount } from "@/lib/api";
 import { CRITICAL_READERS, STATE_TONE, display } from "@/lib/proposal";
 
 const STATES = ["proposée", "en première validation", "en seconde validation", "en litige", "publiée", "archivée"];
@@ -11,7 +12,10 @@ export default async function ValidationPage() {
   const me = await currentAccount();
   if (!me) redirect("/connexion?next=/validation");
   const user = me.id;
-  const proposals = await api<Proposal[]>("/v1/curation/proposals");
+  const [proposals, tasks] = await Promise.all([
+    api<Proposal[]>("/v1/curation/proposals"),
+    api<Schemas["VerificationTaskOut"][]>("/v1/curation/verification-tasks"),
+  ]);
   return (
     <>
       <PageBanner eyebrow="Back-office" title="Validation des données">
@@ -40,6 +44,51 @@ export default async function ValidationPage() {
           Importer une liste
         </Link>
       </div>
+      {tasks.length > 0 && (
+        <section id="verifications">
+          <h2>
+            Tâches de vérification <span className="muted small">{tasks.length}</span>
+          </h2>
+          <p className="muted small">
+            Nées du cycle de vie : échéance dépassée sans renouvellement connu, suspension au-delà de son échéance prévue.
+            Une mise à jour ou une revérification publiée les clôt.
+          </p>
+          <div className="table-scroll card" style={{ padding: 0 }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>AMM</th>
+                  <th>Produit</th>
+                  <th>Depuis</th>
+                  <th>À vérifier</th>
+                  <th>Suite</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tasks.map((t) => (
+                  <tr key={t.authorisation_id}>
+                    <td className="mono small">
+                      <Link href={`/amm/${encodeURIComponent(t.public_id)}`}>{t.ma_number}</Link>
+                    </td>
+                    <td>{t.product}</td>
+                    <td className="small">{t.since}</td>
+                    <td className="small">{t.message}</td>
+                    <td className="small">
+                      {t.proposal_id ? (
+                        <Link href={`/validation/${t.proposal_id}`}>Proposition #{t.proposal_id} en cours</Link>
+                      ) : me.can_curate ? (
+                        <ProposeUpdateButton authorisationId={t.authorisation_id} />
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       {STATES.map((state) => {
         const items = proposals.filter((p) => p.state === state);
         if (!items.length) return null;

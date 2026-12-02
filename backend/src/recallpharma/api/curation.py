@@ -15,12 +15,14 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from recallpharma.api import registry
 from recallpharma.api.auth import IdentityDep
 from recallpharma.api.problems import Problem
 from recallpharma.config import get_settings
 from recallpharma.curation import service
 from recallpharma.curation.pdf_text import PdfTextError, page_texts
 from recallpharma.curation.tabular import TableError, read_table
+from recallpharma.db import mapping
 from recallpharma.db import models as m
 from recallpharma.db.audit import record
 from recallpharma.db.session import get_session
@@ -28,6 +30,7 @@ from recallpharma.domain import curation as c
 from recallpharma.domain.list_import import COLUMNS, ImportFormatError
 from recallpharma.domain.passages import RUBRICS
 from recallpharma.domain.spc_extraction import extract_sections, missing_rubrics
+from recallpharma.domain.verification import verification_task
 
 router = APIRouter(prefix="/v1/curation", tags=["validation"])
 
@@ -532,6 +535,54 @@ def list_proposals(db: DB, actor: ActorDep, state: str | None = None) -> list[Pr
     if state:
         stmt = stmt.where(m.Proposal.state == state)
     return [_out(p, actor) for p in db.scalars(stmt)]
+
+
+class VerificationTaskOut(BaseModel):
+    authorisation_id: str
+    public_id: str
+    ma_number: str
+    product: str
+    jurisdiction: str
+    reason: str
+    since: date
+    message: str
+    proposal_id: int | None  # mise à jour déjà en cours dans le circuit
+
+
+@router.get("/verification-tasks", response_model=list[VerificationTaskOut])
+def verification_tasks(db: DB, actor: ActorDep, as_of: date | None = None) -> list[VerificationTaskOut]:
+    """Tâches de vérification du cycle de vie à la date demandée (D3, CT-REF-08) : échéance dépassée sans
+    renouvellement, suspension au-delà de son échéance prévue. Une revérification publiée depuis les clôt."""
+    day = as_of or today()
+    params = registry.parameters(db, day)
+    open_proposals = {
+        p.authorisation_id: p.id
+        for p in db.scalars(
+            select(m.Proposal).where(
+                m.Proposal.authorisation_id.is_not(None),
+                m.Proposal.state.not_in([s.value for s in c.FINAL_STATES]),
+            )
+        )
+    }
+    out = []
+    for row in db.scalars(select(m.Authorisation).where(m.Authorisation.publication_state == "publiée")):
+        jurisdiction = params.jurisdiction(mapping.jurisdiction(row.jurisdiction))
+        task = verification_task(mapping.authorisation(row), jurisdiction, day)
+        if task is not None:
+            out.append(
+                VerificationTaskOut(
+                    authorisation_id=row.id,
+                    public_id=row.public_id,
+                    ma_number=row.ma_number,
+                    product=row.product.name,
+                    jurisdiction=row.jurisdiction_code,
+                    reason=task.reason.value,
+                    since=task.since,
+                    message=task.message,
+                    proposal_id=open_proposals.get(row.id),
+                )
+            )
+    return sorted(out, key=lambda t: (t.since, t.public_id))
 
 
 @router.post("/proposals", response_model=ProposalOut, status_code=201)

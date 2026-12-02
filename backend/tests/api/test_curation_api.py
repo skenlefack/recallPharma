@@ -605,6 +605,81 @@ def test_spc_keeps_zero_prohibited_and_value_apart_and_old_versions_stay_viewabl
     assert meat_end["period"]["value"] in ("35", "35.000") and meat_end["earliest"].startswith("2027-10-13")
 
 
+def test_suspension_and_lift_open_and_close_an_alert_and_expiry_raises_a_task_ct_ref_08(
+    client: TestClient, document_id: int
+) -> None:
+    def publish_new(number: str, **extra: Any) -> str:
+        payload = {**new_payload(), "ma_number": number, **extra}
+        pid = client.post(
+            "/v1/curation/proposals",
+            headers=as_user(A),
+            json={"payload": payload, "provenance": provenance(document_id)},
+        ).json()["id"]
+        return str(publish_through_circuit(client, pid, payload)["authorisation_id"])
+
+    def add_event(ma_id: str, event: dict[str, str]) -> None:
+        update = client.post(f"/v1/curation/authorisations/{ma_id}/proposals", headers=as_user(A)).json()
+        changed = {**update["payload"], "events": [*update["payload"]["events"], event]}
+        r = client.put(
+            f"/v1/curation/proposals/{update['id']}",
+            headers=as_user(A),
+            json={"payload": changed, "provenance": provenance(document_id), "expected_revision": update["revision"]},
+        )
+        assert r.status_code == 200, r.text
+        publish_through_circuit(client, update["id"], changed)
+
+    def sheet(ma_id: str, **params: str) -> dict[str, Any]:
+        return dict(client.get(f"/v1/authorisations/{ma_id}", params=params).json())
+
+    # Suspension publiée sur une AMM valide : statut, bandeau rouge, alerte créée et diffusée.
+    ma_id = publish_new("PA-V-2027-0108")
+    assert sheet(ma_id)["assessment"]["status"] == "valide" and sheet(ma_id)["alerts"] == []
+    suspension = {
+        "type": "suspension",
+        "decision_date": "2027-09-01",
+        "effective_date": "2027-09-02",
+        "end_date": "2027-12-01",
+        "reason": "Défaut de qualité (fictif)",
+    }
+    add_event(ma_id, suspension)
+    suspended = sheet(ma_id)
+    assert suspended["assessment"]["status"] == "suspendue"
+    assert next((b["rule"], b["level"]) for b in suspended["assessment"]["banners"]) == ("RG-15", "rouge")
+    [alert] = suspended["alerts"]
+    assert (alert["type"], alert["level"], alert["published_at"], alert["closed_at"]) == (
+        "suspension d'AMM",
+        "rouge",
+        "2027-09-02",
+        None,
+    )
+    assert "PA-V-2027-0108" in alert["text"] and "Défaut de qualité" in alert["text"]
+    assert alert["id"] in {a["id"] for a in client.get("/v1/alerts", params={"jurisdiction": "PA"}).json()}
+    assert sheet(ma_id, as_of="2027-09-01")["alerts"] == []  # pas encore publiée la veille de l'effet
+
+    # Levée : « valide » rétabli, alerte close à la date de la levée ; la période suspendue reste lisible.
+    add_event(ma_id, {"type": "levée de suspension", "decision_date": "2027-09-05", "effective_date": "2027-09-05"})
+    lifted = sheet(ma_id)
+    assert lifted["assessment"]["status"] == "valide"
+    assert [a["closed_at"] for a in lifted["alerts"]] == ["2027-09-05"]
+    assert sheet(ma_id, as_of="2027-09-03")["assessment"]["status"] == "suspendue"
+
+    # Expiration sans renouvellement : valide la veille et le jour, « expirée, à confirmer » le lendemain, avec tâche.
+    expiring = publish_new("PA-V-2027-0118", expiry_date="2027-09-07")
+    statuses = [sheet(expiring, as_of=d)["assessment"]["status"] for d in ("2027-09-06", "2027-09-07", "2027-09-08")]
+    assert statuses == ["valide", "valide", "expirée, à confirmer"]
+
+    def tasks(as_of: str) -> dict[str, dict[str, Any]]:
+        r = client.get("/v1/curation/verification-tasks", headers=as_user(A), params={"as_of": as_of})
+        return {t["authorisation_id"]: t for t in r.json()}
+
+    assert expiring not in tasks("2027-09-07")
+    task = tasks("2027-09-08")[expiring]
+    assert (task["reason"], task["since"], task["proposal_id"]) == ("échéance dépassée", "2027-09-08", None)
+    assert ma_id not in tasks("2027-12-15")  # levée : pas de tâche à l'échéance de la suspension
+    update = client.post(f"/v1/curation/authorisations/{expiring}/proposals", headers=as_user(A)).json()
+    assert tasks("2027-09-08")[expiring]["proposal_id"] == update["id"]  # prise en charge, visible dans la liste
+
+
 def test_community_authorisation_is_valid_in_each_member_state_and_nowhere_else_ct_ref_06(
     client: TestClient, document_id: int
 ) -> None:

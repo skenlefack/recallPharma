@@ -22,6 +22,7 @@ from recallpharma.api.curation import DB, ActorDep, today
 from recallpharma.api.problems import Problem
 from recallpharma.api.registry import _assess, parameters
 from recallpharma.db import models as m
+from recallpharma.db.alerts import next_alert_id
 from recallpharma.db.audit import record, verify_chain
 from recallpharma.db.parameters import approved_changes
 from recallpharma.domain import curation as c
@@ -506,9 +507,8 @@ def create_alert(db: DB, actor: ActorDep, body: AlertIn) -> AlertRow:
     for ma in body.authorisation_ids:
         if db.get(m.Authorisation, ma) is None:
             raise Problem(422, "validation", f"AMM inconnue : {ma}")
-    numbers = [int(i.split("-")[1]) for i in db.scalars(select(m.SafetyNotice.id)) if i.startswith("alr-")]
     alert = m.SafetyNotice(
-        id=f"alr-{max(numbers, default=0) + 1:03d}",
+        id=next_alert_id(db),
         type=body.type,
         level=body.level,
         jurisdictions=sorted(set(body.jurisdictions)),

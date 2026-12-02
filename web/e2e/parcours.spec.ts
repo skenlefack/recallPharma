@@ -319,6 +319,17 @@ test("circuit A → B → C : une nouvelle AMM est publiée après double valida
   await expect(page.locator("#rcp tbody tr", { hasText: "viande et abats" }).first()).toContainText("30 jours");
 });
 
+test("tâches de vérification : une AMM échue sans renouvellement attend une vérification (CT-REF-08)", async ({ page }) => {
+  await login(page, "cpt-06");
+  await page.goto("/validation");
+  const tasks = page.locator("#verifications");
+  await expect(tasks.getByRole("heading", { name: /Tâches de vérification/ })).toBeVisible();
+  const row = tasks.locator("tbody tr", { hasText: "dépassée sans renouvellement connu" }).first();
+  await expect(row).toBeVisible();
+  await row.getByRole("link").first().click();
+  await expect(page.locator(".sheet-head")).toContainText("expirée, à confirmer");
+});
+
 test("RCP : les rubriques sont extraites du PDF déposé, relues, puis jointes à la proposition", async ({ page }) => {
   test.setTimeout(90_000);
   const stamp = Date.now().toString().slice(-6);

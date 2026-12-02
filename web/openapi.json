@@ -1438,6 +1438,93 @@
         }
       }
     },
+    "/v1/curation/verification-tasks": {
+      "get": {
+        "tags": [
+          "validation"
+        ],
+        "summary": "Verification Tasks",
+        "description": "Tâches de vérification du cycle de vie à la date demandée (D3, CT-REF-08) : échéance dépassée sans\nrenouvellement, suspension au-delà de son échéance prévue. Une revérification publiée depuis les clôt.",
+        "operationId": "verification_tasks_v1_curation_verification_tasks_get",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-recallpharma-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Recallpharma-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VerificationTaskOut"
+                  },
+                  "title": "Response Verification Tasks V1 Curation Verification Tasks Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/curation/authorisations/{authorisation_id}/proposals": {
       "post": {
         "tags": [
@@ -10612,6 +10699,67 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VerificationTaskOut": {
+        "properties": {
+          "authorisation_id": {
+            "type": "string",
+            "title": "Authorisation Id"
+          },
+          "public_id": {
+            "type": "string",
+            "title": "Public Id"
+          },
+          "ma_number": {
+            "type": "string",
+            "title": "Ma Number"
+          },
+          "product": {
+            "type": "string",
+            "title": "Product"
+          },
+          "jurisdiction": {
+            "type": "string",
+            "title": "Jurisdiction"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "since": {
+            "type": "string",
+            "format": "date",
+            "title": "Since"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "authorisation_id",
+          "public_id",
+          "ma_number",
+          "product",
+          "jurisdiction",
+          "reason",
+          "since",
+          "message",
+          "proposal_id"
+        ],
+        "title": "VerificationTaskOut"
       },
       "Vocabulary": {
         "properties": {

@@ -16,6 +16,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from recallpharma.db import models as m
+from recallpharma.db.alerts import lifecycle_alerts
 from recallpharma.db.history import record_version, snapshot, versions
 from recallpharma.domain.curation import ProposalState, canonical_number, normalise_text
 from recallpharma.domain.identifiers import normalise_ma_number
@@ -251,10 +252,11 @@ def publish(session: Session, proposal: m.Proposal, today: date) -> m.Authorisat
         record_version(session, row, effective, proposal.id)
 
     known = {(e.type, e.decision_date.isoformat(), e.effective_date.isoformat()) for e in row.events}
+    added: list[m.RegulatoryEvent] = []
     for e in data.get("events") or []:
         if _event_key(e) in known:
             continue
-        session.add(
+        added.append(
             m.RegulatoryEvent(
                 authorisation_id=row.id,
                 type=e["type"],
@@ -265,6 +267,9 @@ def publish(session: Session, proposal: m.Proposal, today: date) -> m.Authorisat
                 new_expiry_date=_d(e.get("new_expiry_date")),
             )
         )
+    session.add_all(added)
+    session.flush()
+    lifecycle_alerts(session, row, added, proposal.arbiter or proposal.second_validator or "", proposal.id)
 
     spc = data.get("spc")
     current = row.spc_versions[-1] if row.spc_versions else None
