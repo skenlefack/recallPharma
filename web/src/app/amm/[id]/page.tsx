@@ -53,7 +53,10 @@ export default async function SheetPage({ params, searchParams }: Props) {
         <Link href="/">Recherche</Link> / {String(identity.name)}
       </p>
       <div className={`card sheet-head status-${statusTone(assessment.status)}`}>
-        <div className="eyebrow">Fiche produit · AMM {String(regulation.ma_number)}</div>
+        <div className="eyebrow">
+          Fiche produit · AMM {String(regulation.ma_number)} ·{" "}
+          <span title="Identifiant RecallPharma, stable : à citer pour désigner cette AMM">Réf. {sheet.public_id}</span>
+        </div>
         <h1>
           {String(identity.name)} — {String(identity.designation)}
         </h1>

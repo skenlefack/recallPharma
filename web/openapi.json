@@ -9000,6 +9000,10 @@
             "type": "string",
             "title": "Authorisation Id"
           },
+          "public_id": {
+            "type": "string",
+            "title": "Public Id"
+          },
           "as_of": {
             "type": "string",
             "format": "date",
@@ -9147,6 +9151,7 @@
         "type": "object",
         "required": [
           "authorisation_id",
+          "public_id",
           "as_of",
           "known_at",
           "identity",
@@ -9557,6 +9562,10 @@
             "type": "string",
             "title": "Authorisation Id"
           },
+          "public_id": {
+            "type": "string",
+            "title": "Public Id"
+          },
           "ma_number": {
             "type": "string",
             "title": "Ma Number"
@@ -9599,6 +9608,7 @@
         "type": "object",
         "required": [
           "authorisation_id",
+          "public_id",
           "ma_number",
           "jurisdiction",
           "applies_to_requested",

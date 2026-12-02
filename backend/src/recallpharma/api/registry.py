@@ -94,7 +94,10 @@ def _assess(
 
 
 def _published(db: Session, authorisation_id: str) -> m.Authorisation:
-    row = db.get(m.Authorisation, authorisation_id)
+    """AMM publiée, désignée par son identifiant technique ou par son identifiant public (EXD-02)."""
+    row = db.get(m.Authorisation, authorisation_id) or db.scalar(
+        select(m.Authorisation).where(m.Authorisation.public_id == authorisation_id)
+    )
     if row is None or row.publication_state != "publiée":
         raise Problem(404, "not_found", "AMM inconnue ou non publiée")
     return row
@@ -229,6 +232,7 @@ def search(
         hits.append(
             s.SearchHit(
                 authorisation_id=row.id,
+                public_id=row.public_id,
                 ma_number=row.ma_number,
                 jurisdiction=row.jurisdiction_code,
                 applies_to_requested=applies,
@@ -310,6 +314,7 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
     )
     return s.ProductSheet(
         authorisation_id=row.id,
+        public_id=row.public_id,
         as_of=day,
         known_at=known_at,
         identity={
@@ -546,15 +551,15 @@ def list_alerts(db: DB, jurisdiction: str | None = None, as_of: AsOf = None) -> 
 @router.post("/batch-check", response_model=s.BatchCheckResponse)
 def batch_check(db: DB, body: s.BatchCheckRequest, as_of: AsOf = None) -> s.BatchCheckResponse:
     """RG-22 : « lot visé par un rappel publié » ou « aucun rappel publié connu », jamais « authentique »."""
-    _published(db, body.authorisation_id)
+    authorisation_id = _published(db, body.authorisation_id).id
     rows = db.scalars(
         select(m.SafetyNotice).where(
-            m.SafetyNotice.authorisation_ids.contains([body.authorisation_id]),
+            m.SafetyNotice.authorisation_ids.contains([authorisation_id]),
             func.cardinality(m.SafetyNotice.batch_numbers) > 0,
         )
     )
     recalls = [
-        BatchRecall(r.id, body.authorisation_id, frozenset(r.batch_numbers), r.published_at, r.closed_at) for r in rows
+        BatchRecall(r.id, authorisation_id, frozenset(r.batch_numbers), r.published_at, r.closed_at) for r in rows
     ]
-    result = check_batch(body.authorisation_id, body.batch_number, recalls, resolve_as_of(as_of))
+    result = check_batch(authorisation_id, body.batch_number, recalls, resolve_as_of(as_of))
     return s.BatchCheckResponse(answer=result.answer, notice=result.notice, alert_ids=list(result.alert_ids))

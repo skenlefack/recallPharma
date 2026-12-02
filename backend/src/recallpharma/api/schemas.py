@@ -49,6 +49,7 @@ class AssessmentOut(BaseModel):
 
 class SearchHit(BaseModel):
     authorisation_id: str
+    public_id: str  # EXD-02 : identifiant lisible et stable, à citer
     ma_number: str
     jurisdiction: str
     applies_to_requested: bool  # RG-05 : faux = AMM étrangère, affichée comme telle
@@ -179,6 +180,7 @@ class ProductSheet(BaseModel):
     """Fiche en cinq vues : identité, réglementation, RCP, preuves, alertes (M04)."""
 
     authorisation_id: str
+    public_id: str  # EXD-02
     as_of: date
     known_at: date | None
     identity: dict[str, str | list[str] | None]

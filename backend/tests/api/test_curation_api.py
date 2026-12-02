@@ -7,6 +7,7 @@ arbitre = cpt-15 (second responsable réglementaire), administrateur technique =
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 import pytest
@@ -462,6 +463,67 @@ def test_holder_change_keeps_the_former_holder_for_earlier_dates_ct_ref_07(
     # Le registre de recherche montre la valeur actuelle.
     hit = client.get("/v1/search", params={"q": "PA-V-2027-0107"}).json()["hits"][0]
     assert hit["authorisation_id"] == ma_id
+
+
+def test_duplicate_is_refused_and_the_public_id_of_the_first_is_stable_ct_ref_04(
+    client: TestClient, document_id: int
+) -> None:
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    from recallpharma.db.session import get_engine
+
+    payload = {**new_payload(), "ma_number": "PA-V-2027-0104"}
+
+    def propose(data: dict[str, Any]) -> int:
+        r = client.post(
+            "/v1/curation/proposals", headers=as_user(A), json={"payload": data, "provenance": provenance(document_id)}
+        )
+        return int(r.json()["id"])
+
+    ma_id = publish_through_circuit(client, propose(payload), payload)["authorisation_id"]
+    sheet = client.get(f"/v1/authorisations/{ma_id}").json()
+    public_id = sheet["public_id"]
+    # EXD-02 : identifiant lisible, préfixé de la juridiction, distinct de ceux du jeu A10.
+    assert re.fullmatch(r"RP-PA-\d{6}", public_id) and int(public_id[-6:]) > 60
+    assert client.get(f"/v1/authorisations/{public_id}").json()["authorisation_id"] == ma_id
+    hit = client.get("/v1/search", params={"q": "PA-V-2027-0104"}).json()["hits"][0]
+    assert hit["public_id"] == public_id
+
+    # Même juridiction, même numéro, écrit autrement : refusé à la soumission (RG-01).
+    dup = propose({**payload, "ma_number": "pa v 2027 0104"})
+    r = client.post(f"/v1/curation/proposals/{dup}/submit", headers=as_user(A))
+    assert r.status_code == 422 and "RG-01" in r.json()["title"]
+    # Le même numéro dans une autre juridiction n'est pas un doublon.
+    elsewhere = propose({**payload, "jurisdiction": "PB"})
+    assert client.post(f"/v1/curation/proposals/{elsewhere}/submit", headers=as_user(A)).status_code == 200
+
+    # Une mise à jour publiée garde l'identifiant public.
+    update = client.post(f"/v1/curation/authorisations/{ma_id}/proposals", headers=as_user(A)).json()
+    changed = {**update["payload"], "holder": "Gamma Vétérinaire (fictif)"}
+    r = client.put(
+        f"/v1/curation/proposals/{update['id']}",
+        headers=as_user(A),
+        json={"payload": changed, "provenance": provenance(document_id), "expected_revision": update["revision"]},
+    )
+    assert r.status_code == 200, r.text
+    assert publish_through_circuit(client, update["id"], changed)["authorisation_id"] == ma_id
+    after = client.get(f"/v1/authorisations/{public_id}").json()
+    assert after["public_id"] == public_id and after["regulation"]["holder"] == "Gamma Vétérinaire (fictif)"
+
+    # La base garantit les deux règles, quel que soit le chemin d'écriture.
+    with get_engine().connect() as conn, pytest.raises(DBAPIError, match="non modifiable"):
+        conn.execute(text("UPDATE reg.authorisation SET public_id = 'RP-PA-999999' WHERE id = :id"), {"id": ma_id})
+    with get_engine().connect() as conn, pytest.raises(DBAPIError, match="jurisdiction_number"):
+        conn.execute(
+            text(
+                "INSERT INTO reg.authorisation (id, jurisdiction_code, ma_number, ma_number_normalized, product_id,"
+                " procedure, holder, grant_date, last_verified_at)"
+                " SELECT 'amm-doublon', jurisdiction_code, ma_number, ma_number_normalized, product_id, procedure,"
+                " holder, grant_date, last_verified_at FROM reg.authorisation WHERE id = :id"
+            ),
+            {"id": ma_id},
+        )
 
 
 def test_community_authorisation_is_valid_in_each_member_state_and_nowhere_else_ct_ref_06(

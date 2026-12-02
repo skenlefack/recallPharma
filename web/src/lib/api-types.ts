@@ -2429,6 +2429,8 @@ export interface components {
         ProductSheet: {
             /** Authorisation Id */
             authorisation_id: string;
+            /** Public Id */
+            public_id: string;
             /**
              * As Of
              * Format: date
@@ -2604,6 +2606,8 @@ export interface components {
         SearchHit: {
             /** Authorisation Id */
             authorisation_id: string;
+            /** Public Id */
+            public_id: string;
             /** Ma Number */
             ma_number: string;
             /** Jurisdiction */

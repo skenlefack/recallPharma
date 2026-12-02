@@ -19,6 +19,7 @@ from sqlalchemy import (
     Computed,
     Date,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Integer,
     MetaData,
@@ -160,6 +161,8 @@ class Authorisation(Base):
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    # EXD-02 : RP-<juridiction>-<numéro>, attribué par la base à l'insertion et jamais modifié (déclencheurs).
+    public_id: Mapped[str] = mapped_column(Text, unique=True, server_default=FetchedValue())
     jurisdiction_code: Mapped[str] = mapped_column(ForeignKey("reg.jurisdiction.code"))
     ma_number: Mapped[str] = mapped_column(Text)
     ma_number_normalized: Mapped[str] = mapped_column(Text)

@@ -97,6 +97,15 @@ test("recherche filtrée : Pays A, bovins, injectables, AMM valides, sans texte 
   await expect(page.getByText("· bovins · injectables · AMM valide · valables en Pays A")).toBeVisible();
 });
 
+test("identifiant public : la recherche mène à l'AMM par sa référence stable, qui se cite (CT-REF-04, EXD-02)", async ({ page, request }) => {
+  const sheet = await (await request.get("http://localhost:8100/v1/authorisations/amm-001")).json();
+  expect(sheet.public_id).toMatch(/^RP-PA-\d{6}$/);
+  await page.goto(`/?q=${encodeURIComponent(sheet.regulation.ma_number)}&as_of=2027-09-07`);
+  await page.locator(".hit").first().click();
+  await expect(page).toHaveURL(new RegExp(`/amm/${sheet.public_id}`));
+  await expect(page.locator(".sheet-head .eyebrow")).toContainText(`Réf. ${sheet.public_id}`);
+});
+
 test("AMM communautaire : valable dans chaque État membre de la Communauté C, et nulle part ailleurs (CT-REF-06)", async ({ page }) => {
   await page.goto("/amm/amm-049?as_of=2027-09-07");
   const validIn = page.locator("#reglementation dt", { hasText: "Valable dans" }).locator("xpath=following-sibling::dd[1]");

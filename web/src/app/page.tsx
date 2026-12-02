@@ -260,14 +260,16 @@ export default async function SearchPage({ searchParams }: Props) {
             {result.hits.map((h) => (
               <Link
                 key={h.authorisation_id}
-                href={`/amm/${h.authorisation_id}${query({ as_of })}`}
+                href={`/amm/${h.public_id}${query({ as_of })}`}
                 className={`card hit status-${statusTone(h.assessment.status)}`}
               >
                 <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
                   <span className="title">
                     {h.product_name} — {h.designation}
                   </span>
-                  <span className="mono small muted">{h.ma_number}</span>
+                  <span className="mono small muted">
+                    {h.ma_number} · {h.public_id}
+                  </span>
                 </div>
                 <div className="meta">
                   <span className="chip">{h.holder}</span>
