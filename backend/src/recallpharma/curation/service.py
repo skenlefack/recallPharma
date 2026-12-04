@@ -51,8 +51,17 @@ def actor_for_login(session: Session, login: str, roles: frozenset[str]) -> c.Ac
     return c.Actor(account.id, roles, frozenset(account.jurisdictions))
 
 
+SOURCE_DISPUTE = "sources"
+
+
 def _snapshot(p: m.Proposal) -> c.ProposalSnapshot:
-    return c.ProposalSnapshot(c.ProposalState(p.state), p.prepared_by, p.first_validator, p.second_validator)
+    return c.ProposalSnapshot(
+        c.ProposalState(p.state),
+        p.prepared_by,
+        p.first_validator,
+        p.second_validator,
+        source_dispute=any(d.get("kind") == SOURCE_DISPUTE for d in p.discrepancies or []),
+    )
 
 
 def _locked(session: Session, proposal_id: int) -> m.Proposal:
@@ -293,12 +302,9 @@ def view_source(session: Session, actor: c.Actor, proposal_id: int, field: str) 
     }
 
 
-def first_validation(
-    session: Session, actor: c.Actor, proposal_id: int, approve: bool, confirmed: list[str], reason: str | None
-) -> m.Proposal:
-    p = _locked(session, proposal_id)
-    _check_scope(session, actor, p)
-    viewed = set(
+def _viewed(session: Session, p: m.Proposal, actor: c.Actor) -> set[str]:
+    """Champs dont l'acteur a affiché la page source à la révision courante."""
+    return set(
         session.scalars(
             select(m.SourceView.field).where(
                 m.SourceView.proposal_id == p.id,
@@ -307,11 +313,57 @@ def first_validation(
             )
         )
     )
+
+
+def first_validation(
+    session: Session, actor: c.Actor, proposal_id: int, approve: bool, confirmed: list[str], reason: str | None
+) -> m.Proposal:
+    p = _locked(session, proposal_id)
+    _check_scope(session, actor, p)
+    viewed = _viewed(session, p, actor)
     before = p.state
     p.state = c.check_first_validation(_snapshot(p), actor, approve, confirmed, viewed, reason).value
     if approve:
         p.first_validator = actor.id
     _step(session, p, actor, "première validation" if approve else "renvoi", before, {"reason": reason})
+    return p
+
+
+def source_dispute(
+    session: Session,
+    actor: c.Actor,
+    proposal_id: int,
+    field: str,
+    document_id: int,
+    page: int,
+    value: str,
+    reason: str | None,
+) -> m.Proposal:
+    """B oppose à la source citée une autre source officielle qui la contredit : litige (EXF-VAL-03)."""
+    p = _locked(session, proposal_id)
+    _check_scope(session, actor, p)
+    before = p.state
+    new_state = c.check_source_dispute(_snapshot(p), actor, field, _viewed(session, p, actor), reason)
+    cited = p.provenance.get(field) or {}
+    if session.get(m.SourceDocument, document_id) is None:
+        raise c.WorkflowError("no_source", "Document source introuvable")
+    if (cited.get("document_id"), int(cited.get("page") or 0)) == (document_id, page):
+        raise c.WorkflowError("same_source", "La source opposée doit différer de la source citée")
+    reader = next(f.read for f in c.CRITICAL_FIELDS if f.key == field)
+    p.state = new_state.value
+    p.first_validator = actor.id  # B a ouvert le litige : il n'arbitre pas (RG-11)
+    p.discrepancies = [
+        {
+            "field": field,
+            "kind": SOURCE_DISPUTE,
+            "prepared": reader(p.payload),
+            "entered": value,
+            "cited": {"document_id": cited.get("document_id"), "page": cited.get("page")},
+            "source": {"document_id": document_id, "page": page},
+        }
+    ]
+    _set_dispute(session, p, True)
+    _step(session, p, actor, "discordance entre sources", before, {"discrepancies": [field], "reason": reason})
     return p
 
 
@@ -373,6 +425,10 @@ def arbitrate(
     else:
         p.state = new_state.value
         _set_dispute(session, p, False)
+    if new_state in (c.ProposalState.FIRST_REVIEW, c.ProposalState.PROPOSED):
+        # Le circuit reprend : la validation reste à faire en entier ; décision et motif restent au journal.
+        p.first_validator = p.second_validator = p.arbiter = None
+        p.blind_entry = p.discrepancies = p.arbitration_decision = p.arbitration_reason = None
     _step(session, p, actor, "arbitrage", before, {"decision": decision.value, "reason": reason})
     return p
 

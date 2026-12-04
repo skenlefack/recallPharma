@@ -242,6 +242,27 @@ def test_arbitration_rg_11() -> None:
         c.check_arbitration(disputed, product_lead, c.ArbitrationDecision.KEEP_PREPARED, "décision p. 1") is P.PUBLISHED
     )
     assert code_of(c.check_arbitration, disputed, C, c.ArbitrationDecision.KEEP_PREPARED, "x") == "forbidden"
+    assert c.check_arbitration(disputed, other_lead, c.ArbitrationDecision.RETURN, "relire le RCP") is P.PROPOSED
+
+
+def test_source_dispute_before_blind_entry_exf_val_03() -> None:
+    keys = list(c.CRITICAL_KEYS)
+    review = snap(P.FIRST_REVIEW)
+    reason = "La liste officielle de l'autorité indique 35 jours"
+    assert c.check_source_dispute(review, B, "withdrawal_periods", keys, reason) is P.DISPUTED
+    assert code_of(c.check_source_dispute, review, B, "withdrawal_periods", [], reason) == "source_not_viewed"
+    assert code_of(c.check_source_dispute, review, B, "withdrawal_periods", keys, " ") == "reason_required"
+    assert code_of(c.check_source_dispute, review, B, "colour", keys, reason) == "unknown_field"
+    assert code_of(c.check_source_dispute, review, A, "withdrawal_periods", keys, reason) == "same_person"
+    assert code_of(c.check_source_dispute, snap(P.SECOND_REVIEW, "b"), C, "posology", keys, reason) == "invalid_state"
+
+    disputed = c.ProposalSnapshot(P.DISPUTED, "a", "b", source_dispute=True)
+    lead = c.Actor("lead2", frozenset({"Responsable réglementaire"}))
+    # Source citée retenue : le double contrôle reprend ; autre source retenue : le préparateur corrige.
+    assert c.check_arbitration(disputed, lead, c.ArbitrationDecision.KEEP_PREPARED, "RCP en vigueur") is P.FIRST_REVIEW
+    assert c.check_arbitration(disputed, lead, c.ArbitrationDecision.RETURN, "liste plus récente") is P.PROPOSED
+    assert code_of(c.check_arbitration, disputed, lead, c.ArbitrationDecision.KEEP_BLIND, "x y") == "no_blind_entry"
+    assert code_of(c.check_arbitration, disputed, B, c.ArbitrationDecision.RETURN, "x y") == "arbiter_involved"
 
 
 def test_edit_after_signature_resets_review() -> None:

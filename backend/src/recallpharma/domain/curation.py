@@ -319,6 +319,7 @@ class ProposalSnapshot:
     prepared_by: str
     first_validator: str | None = None
     second_validator: str | None = None
+    source_dispute: bool = False  # litige ouvert par B sur deux sources discordantes, sans ressaisie
 
 
 def _require_curator(actor: Actor) -> None:
@@ -387,6 +388,24 @@ def check_first_validation(
     return ProposalState.SECOND_REVIEW
 
 
+def check_source_dispute(
+    p: ProposalSnapshot, actor: Actor, field: str, viewed: Iterable[str], reason: str | None
+) -> ProposalState:
+    """EXF-VAL-03 : B constate qu'une autre source officielle contredit la source citée pour un champ critique ;
+    la fiche passe en litige sans attendre la ressaisie."""
+    _require_curator(actor)
+    _require_state(p, ProposalState.FIRST_REVIEW)
+    if actor.id == p.prepared_by:
+        raise WorkflowError("same_person", "Le préparateur ne valide pas sa propre saisie (RG-32)")
+    if field not in CRITICAL_KEYS:
+        raise WorkflowError("unknown_field", f"Champ critique inconnu : {field}")
+    if field not in set(viewed):
+        raise WorkflowError("source_not_viewed", "Afficher d'abord la source citée pour ce champ (CT-VAL-01)")
+    if not (reason and reason.strip()):
+        raise WorkflowError("reason_required", "La discordance entre sources doit être décrite")
+    return ProposalState.DISPUTED
+
+
 def check_blind_entry(p: ProposalSnapshot, actor: Actor, discrepancies: list[Discrepancy]) -> ProposalState:
     _require_curator(actor)
     _require_state(p, ProposalState.SECOND_REVIEW)
@@ -400,6 +419,7 @@ def check_blind_entry(p: ProposalSnapshot, actor: Actor, discrepancies: list[Dis
 class ArbitrationDecision(StrEnum):
     KEEP_PREPARED = "retenir la préparation"
     KEEP_BLIND = "retenir la ressaisie"
+    RETURN = "renvoyer au préparateur"
     REJECT = "rejeter"
 
 
@@ -407,7 +427,11 @@ def check_arbitration(
     p: ProposalSnapshot, actor: Actor, decision: ArbitrationDecision, reason: str | None
 ) -> ProposalState:
     """RG-11 : le responsable réglementaire arbitre s'il n'est aucun des validateurs de la fiche,
-    sinon le responsable produit."""
+    sinon le responsable produit.
+
+    Un litige entre sources survient avant la ressaisie : retenir la source citée reprend le circuit à la première
+    validation, le double contrôle restant dû ; retenir l'autre source renvoie au préparateur, qui corrige valeur et
+    citation."""
     _require_state(p, ProposalState.DISPUTED)
     if actor.has(Role.TECH_ADMIN):
         raise WorkflowError("tech_admin_cannot_validate", "Un administrateur technique n'arbitre pas (RG-32)")
@@ -421,4 +445,14 @@ def check_arbitration(
         raise WorkflowError("forbidden", "Arbitrage réservé au responsable réglementaire ou au responsable produit")
     if not (reason and reason.strip()):
         raise WorkflowError("reason_required", "L'arbitrage doit être motivé")
-    return ProposalState.ARCHIVED if decision is ArbitrationDecision.REJECT else ProposalState.PUBLISHED
+    if decision is ArbitrationDecision.REJECT:
+        return ProposalState.ARCHIVED
+    if decision is ArbitrationDecision.RETURN:
+        return ProposalState.PROPOSED
+    if p.source_dispute:
+        if decision is ArbitrationDecision.KEEP_BLIND:
+            raise WorkflowError(
+                "no_blind_entry", "Litige entre sources : aucune ressaisie à retenir ; renvoyer au préparateur"
+            )
+        return ProposalState.FIRST_REVIEW
+    return ProposalState.PUBLISHED

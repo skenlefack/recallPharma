@@ -8,6 +8,7 @@ import { bff, describe } from "@/lib/bff";
 import {
   CRITICAL_READERS,
   display,
+  type DocumentOut,
   type Proposal,
   type Substance,
   WITHDRAWAL_KINDS,
@@ -69,7 +70,13 @@ export function SubmitPanel({ proposal }: { proposal: Proposal }) {
 type SourceView = SourceRef;
 
 /** B : chaque champ critique se confirme après affichage de sa page source (CT-VAL-01). */
-export function FirstValidationPanel({ proposal }: { proposal: Proposal }) {
+export function FirstValidationPanel({
+  proposal,
+  documents,
+}: {
+  proposal: Proposal;
+  documents: DocumentOut[];
+}) {
   const { busy, error, run } = useAction();
   const [viewed, setViewed] = useState<Record<string, SourceView>>({});
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
@@ -209,7 +216,97 @@ export function FirstValidationPanel({ proposal }: { proposal: Proposal }) {
           Renvoyer
         </button>
       </div>
+      <SourceDisputeForm
+        proposal={proposal}
+        documents={documents}
+        viewed={Object.keys(viewed)}
+      />
     </div>
+  );
+}
+
+/** B : une autre source officielle contredit la source citée ; la fiche passe en litige (EXF-VAL-03). */
+function SourceDisputeForm({
+  proposal,
+  documents,
+  viewed,
+}: {
+  proposal: Proposal;
+  documents: DocumentOut[];
+  viewed: string[];
+}) {
+  const { busy, error, run } = useAction();
+  const [field, setField] = useState("");
+  const [documentId, setDocumentId] = useState("");
+  const [page, setPage] = useState("1");
+  const [value, setValue] = useState("");
+  const [reason, setReason] = useState("");
+  const ready =
+    field && documentId && Number(page) >= 1 && value.trim() && reason.trim().length >= 3;
+  return (
+    <details>
+      <summary>Signaler une discordance entre sources</summary>
+      <div className="stack" style={{ marginTop: 8 }}>
+        <p className="muted small">
+          Une autre source officielle contredit la source citée : la fiche passe en litige et un
+          responsable réglementaire arbitre.
+        </p>
+        <div className="grid2">
+          <label className="field">
+            Champ (source citée affichée)
+            <select value={field} onChange={(e) => setField(e.target.value)}>
+              <option value="">—</option>
+              {viewed.map((k) => (
+                <option key={k} value={k}>
+                  {proposal.critical_fields[k] ?? k}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Source opposée
+            <select value={documentId} onChange={(e) => setDocumentId(e.target.value)}>
+              <option value="">—</option>
+              {documents.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.title} (n° {d.id})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Page
+            <input type="number" min={1} value={page} onChange={(e) => setPage(e.target.value)} />
+          </label>
+          <label className="field">
+            Valeur lue dans cette source
+            <input value={value} onChange={(e) => setValue(e.target.value)} />
+          </label>
+        </div>
+        <label className="field">
+          Description de la discordance
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+        {error && <p className="error">{error}</p>}
+        <div>
+          <button
+            className="danger"
+            disabled={busy || !ready}
+            onClick={() =>
+              run(`/v1/curation/proposals/${proposal.id}/source-dispute`, {
+                field,
+                document_id: Number(documentId),
+                page: Number(page),
+                value,
+                reason,
+              })
+            }
+          >
+            Mettre en litige
+          </button>
+        </div>
+      </div>
+    </details>
   );
 }
 
@@ -384,39 +481,57 @@ export function BlindEntryPanel({
   );
 }
 
-const DECISIONS = [
-  "retenir la préparation",
-  "retenir la ressaisie",
-  "rejeter",
-] as const;
+type Decision = "retenir la préparation" | "retenir la ressaisie" | "renvoyer au préparateur" | "rejeter";
+type SourceCite = { document_id: number; page: number };
 
-/** Arbitrage motivé par un responsable qui n'est aucun des acteurs de la fiche (RG-11). */
+/** Arbitrage motivé par un responsable qui n'est aucun des acteurs de la fiche (RG-11). Un litige entre sources
+ * (EXF-VAL-03) n'a pas de ressaisie : la source citée retenue, le double contrôle reprend. */
 export function ArbitrationPanel({ proposal }: { proposal: Proposal }) {
   const { busy, error, run } = useAction();
-  const [decision, setDecision] = useState<(typeof DECISIONS)[number]>(
-    "retenir la ressaisie",
-  );
+  const discrepancies = proposal.discrepancies ?? [];
+  const sources = discrepancies.some((d) => d.kind === "sources");
+  const decisions: { value: Decision; label: string }[] = sources
+    ? [
+        { value: "retenir la préparation", label: "retenir la source citée (reprise du double contrôle)" },
+        { value: "renvoyer au préparateur", label: "retenir l'autre source (renvoi au préparateur)" },
+        { value: "rejeter", label: "rejeter" },
+      ]
+    : [
+        { value: "retenir la préparation", label: "retenir la préparation" },
+        { value: "retenir la ressaisie", label: "retenir la ressaisie" },
+        { value: "renvoyer au préparateur", label: "renvoyer au préparateur" },
+        { value: "rejeter", label: "rejeter" },
+      ];
+  const [decision, setDecision] = useState<Decision>(sources ? "retenir la préparation" : "retenir la ressaisie");
   const [reason, setReason] = useState("");
+  const cite = (c: unknown) => {
+    const ref = c as SourceCite | undefined;
+    return ref ? ` (doc. ${ref.document_id}, p. ${ref.page})` : "";
+  };
   return (
     <div className="card stack">
-      <h3 style={{ margin: 0 }}>Arbitrage du litige</h3>
+      <h3 style={{ margin: 0 }}>Arbitrage du litige{sources ? " entre sources" : ""}</h3>
       <div className="table-scroll">
         <table>
           <thead>
             <tr>
               <th>Champ</th>
-              <th>Préparation (A)</th>
-              <th>Ressaisie (C)</th>
+              <th>{sources ? "Source citée (A)" : "Préparation (A)"}</th>
+              <th>{sources ? "Autre source (B)" : "Ressaisie (C)"}</th>
             </tr>
           </thead>
           <tbody>
-            {(proposal.discrepancies ?? []).map((d, i) => (
+            {discrepancies.map((d, i) => (
               <tr key={i}>
-                <td>
-                  {proposal.critical_fields[String(d.field)] ?? String(d.field)}
+                <td>{proposal.critical_fields[String(d.field)] ?? String(d.field)}</td>
+                <td className="small">
+                  {display(d.prepared)}
+                  {cite(d.cited)}
                 </td>
-                <td className="small">{display(d.prepared)}</td>
-                <td className="small">{display(d.entered)}</td>
+                <td className="small">
+                  {display(d.entered)}
+                  {cite(d.source)}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -424,7 +539,7 @@ export function ArbitrationPanel({ proposal }: { proposal: Proposal }) {
       </div>
       <fieldset className="row" style={{ border: 0, padding: 0 }}>
         <legend className="muted small">Décision</legend>
-        {DECISIONS.map((d) => (
+        {decisions.map(({ value: d, label }) => (
           <label
             key={d}
             className="row"
@@ -436,7 +551,7 @@ export function ArbitrationPanel({ proposal }: { proposal: Proposal }) {
               checked={decision === d}
               onChange={() => setDecision(d)}
             />
-            {d}
+            {label}
           </label>
         ))}
       </fieldset>

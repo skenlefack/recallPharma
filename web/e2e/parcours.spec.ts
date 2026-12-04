@@ -319,6 +319,97 @@ test("circuit A → B → C : une nouvelle AMM est publiée après double valida
   await expect(page.locator("#rcp tbody tr", { hasText: "viande et abats" }).first()).toContainText("30 jours");
 });
 
+test("litige entre sources : B oppose une autre source, l'arbitre retient la plus récente et motive (CT-VAL-03)", async ({ page }) => {
+  test.setTimeout(180_000);
+  const stamp = Date.now().toString().slice(-6);
+  const origin = { origin: "http://localhost:3100" };
+
+  // A dépose la décision et la liste officielle, puis soumet une fiche qui cite la décision (préparée par l'API)
+  await login(page, "cpt-06");
+  const deposit = async (title: string) => {
+    const r = await page.request.post("/api/bff/v1/curation/documents", {
+      headers: origin,
+      multipart: {
+        file: { name: `${stamp}.pdf`, mimeType: "application/pdf", buffer: Buffer.from(`%PDF-1.7 ${title} ${stamp}`) },
+        title: `${title} ${stamp} (SPÉCIMEN)`,
+        nature: "officielle",
+        document_date: "2027-08-20",
+      },
+    });
+    expect(r.status()).toBe(201);
+    return (await r.json()).id as number;
+  };
+  const decision = await deposit("Décision d'AMM");
+  const listing = await deposit("Liste des AMM");
+  const critical = [
+    "denomination", "ma_number", "jurisdiction", "events", "holder", "components", "pharmaceutical_form",
+    "routes", "target_species", "posology", "withdrawal_periods", "prohibitions", "contraindications",
+    "dispensing_condition",
+  ];
+  const payload = {
+    jurisdiction: "PA",
+    ma_number: `PA-V-2027-L${stamp}`,
+    holder: "Laboratoires Alpha (fictif)",
+    dispensing_condition: "sur ordonnance vétérinaire",
+    grant_date: "2027-08-15",
+    events: [{ type: "octroi", decision_date: "2027-08-15", effective_date: "2027-08-15" }],
+    product: {
+      name: `Produit-L${stamp}`,
+      designation: "florfénicol 300 mg/mL, solution injectable",
+      pharmaceutical_form: "solution injectable",
+      routes: ["IM"],
+      target_species: ["bovins"],
+      components: [
+        { substance_id: "sub-10", strength_as_stated: "300 mg/mL", strength_value: "300", strength_unit: "mg", strength_basis: "par mL" },
+      ],
+    },
+    spc: {
+      languages: ["fr"],
+      posology: "20 mg/kg en IM, deux injections à 48 h d'intervalle",
+      contraindications: [],
+      restrictions: [],
+      withdrawal_periods: [
+        { species: "bovins", commodity: "viande et abats", route: "IM", kind: "valeur", value: "30", unit: "jour" },
+      ],
+    },
+  };
+  const provenance = Object.fromEntries(critical.map((f) => [f, { document_id: decision, page: 1 }]));
+  const created = await page.request.post("/api/bff/v1/curation/proposals", { headers: origin, data: { payload, provenance } });
+  expect(created.status(), await created.text()).toBe(201);
+  const id = (await created.json()).id as number;
+  expect((await page.request.post(`/api/bff/v1/curation/proposals/${id}/submit`, { headers: origin })).status()).toBe(200);
+
+  // B affiche la source citée du délai, constate que la liste officielle dit autre chose et met la fiche en litige
+  await login(page, "cpt-13");
+  await page.goto(`/validation/${id}`);
+  const wp = page.locator(".validation-split tbody tr", { hasText: "Délais d'attente" });
+  await wp.getByRole("button", { name: "Afficher la source" }).click();
+  await expect(wp.getByText(`doc. n° ${decision}, p. 1`)).toBeVisible();
+  await page.getByText("Signaler une discordance entre sources").click();
+  await page.getByLabel("Champ (source citée affichée)").selectOption({ label: "Délais d'attente" });
+  await page.getByLabel("Source opposée").selectOption({ label: `Liste des AMM ${stamp} (SPÉCIMEN) (n° ${listing})` });
+  await page.getByLabel("Page", { exact: true }).fill("2");
+  await page.getByLabel("Valeur lue dans cette source").fill("viande et abats : 35 jours");
+  await page.getByLabel("Description de la discordance").fill("La liste officielle indique 35 jours, la décision 30");
+  await page.getByRole("button", { name: "Mettre en litige" }).click();
+  await expect(page.locator("h1 .badge")).toHaveText("en litige");
+  await expect(page.getByText("Vous avez déjà agi sur cette fiche")).toBeVisible();
+
+  // L'arbitre voit les deux sources, retient l'autre et motive : la fiche revient au préparateur
+  await login(page, "cpt-15");
+  await page.goto(`/validation/${id}`);
+  const arbitration = card(page, "Arbitrage du litige entre sources");
+  await expect(arbitration).toContainText(`(doc. ${decision}, p. 1)`);
+  await expect(arbitration).toContainText(`viande et abats : 35 jours (doc. ${listing}, p. 2)`);
+  await arbitration.getByLabel("retenir l'autre source (renvoi au préparateur)").check();
+  const reason = `Liste du 1er septembre plus récente que la décision (${stamp})`;
+  await arbitration.getByLabel("Motif (obligatoire, inscrit au journal)").fill(reason);
+  await arbitration.getByRole("button", { name: "Arbitrer" }).click();
+  await expect(page.locator("h1 .badge")).toHaveText("proposée");
+  await expect(page.getByText(`Motif : ${reason}`)).toBeVisible();
+  await expect(page.locator("li", { hasText: "discordance entre sources" })).toBeVisible();
+});
+
 test("tâches de vérification : une AMM échue sans renouvellement attend une vérification (CT-REF-08)", async ({ page }) => {
   await login(page, "cpt-06");
   await page.goto("/validation");

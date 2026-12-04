@@ -2077,6 +2077,91 @@
         }
       }
     },
+    "/v1/curation/proposals/{proposal_id}/source-dispute": {
+      "post": {
+        "tags": [
+          "validation"
+        ],
+        "summary": "Source Dispute",
+        "description": "B signale qu'une autre source officielle contredit la source citée : la fiche passe en litige (EXF-VAL-03).",
+        "operationId": "source_dispute_v1_curation_proposals__proposal_id__source_dispute_post",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Proposal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-recallpharma-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Recallpharma-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceDisputeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/curation/proposals/{proposal_id}/blind-entry": {
       "get": {
         "tags": [
@@ -6148,6 +6233,7 @@
         "enum": [
           "retenir la préparation",
           "retenir la ressaisie",
+          "renvoyer au préparateur",
           "rejeter"
         ],
         "title": "ArbitrationDecision"
@@ -10065,6 +10151,42 @@
           "label"
         ],
         "title": "SetApartOut"
+      },
+      "SourceDisputeIn": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "document_id": {
+            "type": "integer",
+            "title": "Document Id"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Page"
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Value"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "document_id",
+          "page",
+          "value",
+          "reason"
+        ],
+        "title": "SourceDisputeIn"
       },
       "SourceOut": {
         "properties": {

@@ -225,6 +225,14 @@ class FirstValidationIn(BaseModel):
     reason: str | None = None
 
 
+class SourceDisputeIn(BaseModel):
+    field: str
+    document_id: int
+    page: int = Field(ge=1)
+    value: str = Field(min_length=1)  # valeur lue dans la source opposée
+    reason: str = Field(min_length=3)
+
+
 class BlindEntryIn(BaseModel):
     ma_number: str
     components: list[dict[str, str]]  # substance_id, strength_as_stated
@@ -641,6 +649,13 @@ def view_source(db: DB, actor: ActorDep, proposal_id: int, field: str) -> dict[s
 @router.post("/proposals/{proposal_id}/first-validation", response_model=ProposalOut)
 def first_validation(db: DB, actor: ActorDep, proposal_id: int, body: FirstValidationIn) -> ProposalOut:
     p = service.first_validation(db, actor, proposal_id, body.approve, body.confirmed_fields, body.reason)
+    return _out(p, actor)
+
+
+@router.post("/proposals/{proposal_id}/source-dispute", response_model=ProposalOut)
+def source_dispute(db: DB, actor: ActorDep, proposal_id: int, body: SourceDisputeIn) -> ProposalOut:
+    """B signale qu'une autre source officielle contredit la source citée : la fiche passe en litige (EXF-VAL-03)."""
+    p = service.source_dispute(db, actor, proposal_id, body.field, body.document_id, body.page, body.value, body.reason)
     return _out(p, actor)
 
 

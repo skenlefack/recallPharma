@@ -71,7 +71,7 @@ export default async function ProposalPage({ params }: Props) {
           />
         </div>
       )}
-      {p.state === "en première validation" && !isPreparer && <FirstValidationPanel proposal={p} />}
+      {p.state === "en première validation" && !isPreparer && <FirstValidationPanel proposal={p} documents={documents} />}
       {p.state === "en seconde validation" && !involved && <BlindEntryPanel proposal={p} substances={substances} />}
       {p.state === "en litige" && !involved && <ArbitrationPanel proposal={p} />}
       {["en première validation", "en seconde validation", "en litige"].includes(p.state) && involved && (

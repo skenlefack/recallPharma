@@ -511,6 +511,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/curation/proposals/{proposal_id}/source-dispute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Source Dispute
+         * @description B signale qu'une autre source officielle contredit la source citée : la fiche passe en litige (EXF-VAL-03).
+         */
+        post: operations["source_dispute_v1_curation_proposals__proposal_id__source_dispute_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/curation/proposals/{proposal_id}/blind-entry": {
         parameters: {
             query?: never;
@@ -1428,7 +1448,7 @@ export interface components {
          * ArbitrationDecision
          * @enum {string}
          */
-        ArbitrationDecision: "retenir la préparation" | "retenir la ressaisie" | "rejeter";
+        ArbitrationDecision: "retenir la préparation" | "retenir la ressaisie" | "renvoyer au préparateur" | "rejeter";
         /** ArbitrationIn */
         ArbitrationIn: {
             decision: components["schemas"]["ArbitrationDecision"];
@@ -2747,6 +2767,19 @@ export interface components {
             id: string;
             /** Label */
             label: string;
+        };
+        /** SourceDisputeIn */
+        SourceDisputeIn: {
+            /** Field */
+            field: string;
+            /** Document Id */
+            document_id: number;
+            /** Page */
+            page: number;
+            /** Value */
+            value: string;
+            /** Reason */
+            reason: string;
         };
         /** SourceOut */
         SourceOut: {
@@ -4102,6 +4135,44 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["FirstValidationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    source_dispute_v1_curation_proposals__proposal_id__source_dispute_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path: {
+                proposal_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceDisputeIn"];
             };
         };
         responses: {

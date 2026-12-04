@@ -281,6 +281,94 @@ def test_dispute_and_arbitration_ct_val_03_04(client: TestClient, document_id: i
     assert last["action"] == "arbitrage" and last["detail"]["reason"] == arbitration["reason"]
 
 
+def test_source_dispute_then_validator_dispute_ct_val_03(client: TestClient, document_id: int) -> None:
+    """EXF-VAL-03 : discordance entre sources (signalée par B), puis entre validateurs (ressaisie de C)."""
+    listing = upload(client, b"%PDF-1.7 liste officielle fictive", title="Liste des AMM (SPÉCIMEN)").json()["id"]
+    payload = new_payload()
+    payload["ma_number"] = "PA-V-2027-0500"
+    pid = client.post(
+        "/v1/curation/proposals", headers=as_user(A), json={"payload": payload, "provenance": provenance(document_id)}
+    ).json()["id"]
+    client.post(f"/v1/curation/proposals/{pid}/submit", headers=as_user(A))
+    view_all(client, pid, B)
+
+    def dispute(**patch: Any) -> Any:
+        body = {
+            "field": "withdrawal_periods",
+            "document_id": listing,
+            "page": 2,
+            "value": "viande et abats : 35 jours",
+            "reason": "La liste officielle indique 35 jours, le RCP cité 30 jours",
+        }
+        return client.post(f"/v1/curation/proposals/{pid}/source-dispute", headers=as_user(B), json=body | patch)
+
+    assert dispute(document_id=document_id, page=3).json()["type"].endswith("/same_source")
+    disputed = dispute().json()
+    assert disputed["state"] == "en litige" and disputed["first_validator"] == B
+    [d] = disputed["discrepancies"]
+    assert (d["kind"], d["entered"], d["source"]) == (
+        "sources",
+        "viande et abats : 35 jours",
+        {"document_id": listing, "page": 2},
+    )
+    assert d["cited"] == {"document_id": document_id, "page": 3} and d["prepared"][0]["value"] == "30"
+
+    def arbitrate(user: str, decision: str, reason: str) -> Any:
+        return client.post(
+            f"/v1/curation/proposals/{pid}/arbitration",
+            headers=as_user(user),
+            json={"decision": decision, "reason": reason},
+        )
+
+    assert arbitrate(B, "retenir la préparation", "je maintiens").status_code == 403  # B a ouvert le litige
+    assert arbitrate(ARBITER, "retenir la ressaisie", "sans objet").json()["type"].endswith("/no_blind_entry")
+    # La source citée l'emporte : le double contrôle reprend à la première validation.
+    resumed = arbitrate(ARBITER, "retenir la préparation", "Le RCP du 20 août est la décision en vigueur").json()
+    assert resumed["state"] == "en première validation"
+    assert resumed["first_validator"] is None and resumed["discrepancies"] is None
+    assert first_validate(client, pid).json()["state"] == "en seconde validation"
+
+    blind = blind_from(payload)
+    blind["withdrawal_periods"][0]["value"] = "35"  # C lit la liste, pas le RCP
+    assert (
+        client.post(f"/v1/curation/proposals/{pid}/blind-entry", headers=as_user(C), json=blind).json()["state"]
+        == "en litige"
+    )
+    reason = "Vérifié auprès de l'autorité : la liste du 1er septembre remplace le RCP, 35 jours"
+    returned = arbitrate(ARBITER, "renvoyer au préparateur", reason).json()
+    assert returned["state"] == "proposée" and returned["second_validator"] is None
+
+    # A corrige valeur et citation ; le circuit complet publie la valeur retenue.
+    payload["spc"]["withdrawal_periods"][0]["value"] = "35"
+    cited = provenance(document_id) | {"withdrawal_periods": {"document_id": listing, "page": 2}}
+    r = client.put(
+        f"/v1/curation/proposals/{pid}",
+        headers=as_user(A),
+        json={"payload": payload, "provenance": cited, "expected_revision": returned["revision"]},
+    )
+    assert r.status_code == 200, r.text
+    client.post(f"/v1/curation/proposals/{pid}/submit", headers=as_user(A))
+    view_all(client, pid, B)
+    first_validate(client, pid)
+    published = client.post(f"/v1/curation/proposals/{pid}/blind-entry", headers=as_user(C), json=blind).json()
+    assert published["state"] == "publiée"
+    sheet = client.get(f"/v1/authorisations/{published['authorisation_id']}").json()
+    assert float(sheet["spc"]["withdrawal_periods"][0]["value"]) == 35
+    assert {f["field"]: f["document_id"] for f in sheet["provenance"]}["withdrawal_periods"] == listing
+
+    # Chaque arbitrage figure au journal avec son motif.
+    steps = client.get(f"/v1/curation/proposals/{pid}/history", headers=as_user(A)).json()
+    assert [s["action"] for s in steps if s["action"] in ("discordance entre sources", "arbitrage")] == [
+        "discordance entre sources",
+        "arbitrage",
+        "arbitrage",
+    ]
+    audit = client.get(
+        "/v1/admin/audit", headers=as_user("cpt-11"), params={"object_type": "proposal", "object_id": str(pid)}
+    ).json()["events"]
+    assert reason in [e["reason"] for e in audit if e["action"] == "proposition:arbitrage"]
+
+
 def test_edit_after_signature_resets_review(client: TestClient, document_id: int) -> None:
     payload = new_payload()
     payload["ma_number"] = "PA-V-2027-0200"
