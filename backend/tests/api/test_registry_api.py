@@ -144,6 +144,25 @@ def test_withdrawal_end_and_ambiguity(client: TestClient) -> None:
     assert naive.status_code == 422
 
 
+def test_withdrawal_end_ct_rch_06(client: TestClient) -> None:
+    """28 jours après une administration le 1er mars à 10 h : le 30 mars, formule à l'appui ; rien pour un usage
+    interdit."""
+    body = {
+        "species": "bovins",
+        "commodity": "viande et abats",
+        "route": "IM",
+        "last_administration": "2027-03-01T10:00:00+01:00",
+    }
+    r = client.post("/v1/authorisations/amm-017/withdrawal-end", json=body).json()
+    assert r["outcome"] == "calculé" and float(r["period"]["value"]) == 28
+    assert r["earliest"].startswith("2027-03-30T00:00:00")
+    assert r["formula"] == "2027-03-01 10:00 + 28 × 24 h = 2027-03-29 10:00, arrondi au début du jour suivant"
+    assert r["message"].startswith("Première collecte ou premier abattage possible à partir du 2027-03-30 00:00")
+    forbidden = client.post("/v1/authorisations/amm-006/withdrawal-end", json={**body, "commodity": "lait"}).json()
+    assert forbidden["outcome"] == "usage interdit"
+    assert forbidden["earliest"] is None and forbidden["formula"] is None
+
+
 def test_prohibited_use_rg_17_ct_reg_03(client: TestClient) -> None:
     body = {"species": "bovins", "last_administration": "2027-09-07T14:30:00+01:00", "route": "IM"}
     url = "/v1/authorisations/amm-006/withdrawal-end"

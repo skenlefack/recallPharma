@@ -16,7 +16,8 @@ const OTHER_CATEGORY = "autre";
 
 /** Fin du délai d'attente (RG-21) : formule affichée ; plusieurs délais possibles → choisir la voie. Le choix de
  * l'espèce, de la catégorie de production et de la denrée est vérifié aussitôt contre les interdictions du RCP
- * (RG-17) : un usage interdit s'annonce en rouge, et aucune date n'est calculée. */
+ * (RG-17) et contre un délai « interdit » (RG-08) : un usage interdit s'annonce en rouge, et aucun calcul n'est
+ * proposé (CT-RCH-06). */
 export function WithdrawalCalculator({ authorisationId, periods }: { authorisationId: string; periods: Withdrawal[] }) {
   const species = [...new Set(periods.map((p) => p.species))];
   const [form, setForm] = useState({
@@ -33,6 +34,11 @@ export function WithdrawalCalculator({ authorisationId, periods }: { authorisati
   const commodities = [...new Set(periods.filter((p) => p.species === form.species).map((p) => p.commodity))];
   const routes = [...new Set(periods.filter((p) => p.species === form.species && p.route).map((p) => p.route!))];
   const needsWater = periods.some((p) => p.species === form.species && p.commodity === form.commodity && p.unit === "degré-jour");
+  const selected = periods.filter(
+    (p) => p.species === form.species && p.commodity === form.commodity && (!form.route || !p.route || p.route === form.route),
+  );
+  const periodProhibited = selected.length > 0 && selected.every((p) => p.kind === "interdit");
+  const prohibited = periodProhibited || !!check?.prohibited;
 
   useEffect(() => {
     if (!form.species) return;
@@ -56,6 +62,7 @@ export function WithdrawalCalculator({ authorisationId, periods }: { authorisati
     e.preventDefault();
     setError(null);
     setResult(null);
+    if (prohibited) return;
     try {
       // L'heure saisie est celle du navigateur ; elle part avec son décalage, l'API la convertit au fuseau légal.
       const when = new Date(form.when);
@@ -139,8 +146,19 @@ export function WithdrawalCalculator({ authorisationId, periods }: { authorisati
           <div>{b.text}</div>
         </div>
       ))}
-      <div>
-        <button type="submit">Calculer</button>
+      {periodProhibited && (
+        <div className="banner tone-rouge" role="alert">
+          <span className="icon">⛔</span>
+          <div>
+            Usage interdit par le RCP pour cette denrée chez cette espèce : ne pas utiliser (délai « interdit »).
+          </div>
+        </div>
+      )}
+      <div className="row" style={{ alignItems: "center" }}>
+        <button type="submit" disabled={prohibited}>
+          Calculer
+        </button>
+        {prohibited && <span className="small muted">Aucun calcul pour un usage interdit.</span>}
       </div>
       {error && <p className="error">{error}</p>}
       {result && (

@@ -164,6 +164,16 @@ def test_days_rounded_to_next_day_start() -> None:
     assert r.message.startswith("Première collecte ou premier abattage possible à partir du 2027-10-06 00:00")
 
 
+def test_twenty_eight_days_after_march_first_at_ten_ct_rch_06() -> None:
+    admin = datetime(2027, 3, 1, 10, 0, tzinfo=ZoneInfo(DOUALA))
+    r = compute_withdrawal_end(wp(WithdrawalKind.VALUE, "28", WithdrawalUnit.DAY), admin, DOUALA)
+    assert r.outcome is Outcome.COMPUTED
+    assert r.earliest == datetime(2027, 3, 30, 0, 0, tzinfo=ZoneInfo(DOUALA))
+    assert r.formula == "2027-03-01 10:00 + 28 × 24 h = 2027-03-29 10:00, arrondi au début du jour suivant"
+    prohibited = compute_withdrawal_end(wp(WithdrawalKind.PROHIBITED), admin, DOUALA)
+    assert (prohibited.outcome, prohibited.earliest, prohibited.formula) == (Outcome.PROHIBITED, None, None)
+
+
 def test_evaluated_in_jurisdiction_timezone() -> None:
     utc_admin = datetime(2027, 9, 7, 23, 30, tzinfo=ZoneInfo("UTC"))  # 00:30 le 8 à Douala
     r = compute_withdrawal_end(wp(WithdrawalKind.VALUE, "1", WithdrawalUnit.DAY), utc_admin, DOUALA)

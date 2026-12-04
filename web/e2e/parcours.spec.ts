@@ -120,6 +120,20 @@ test("AMM communautaire : valable dans chaque État membre de la Communauté C, 
   }
 });
 
+test("délai d'attente : 28 jours après le 1er mars à 10 h, fin le 30 mars, formule affichée (CT-RCH-06)", async ({ page }) => {
+  await page.goto("/amm/amm-017");
+  const calc = card(page, "Calculer la fin du délai d'attente");
+  await calc.getByLabel("Espèce").selectOption("bovins");
+  await calc.getByLabel("Denrée").selectOption("viande et abats");
+  await calc.getByLabel("Voie").selectOption("IM");
+  await calc.getByLabel("Dernière administration").fill("2027-03-01T10:00");
+  await calc.getByRole("button", { name: "Calculer" }).click();
+  await expect(calc).toContainText("Première collecte ou premier abattage possible à partir du 2027-03-30 00:00");
+  await expect(calc.locator(".mono")).toHaveText(
+    "2027-03-01 10:00 + 28 × 24 h = 2027-03-29 10:00, arrondi au début du jour suivant",
+  );
+});
+
 test("fiche : un usage interdit par le RCP s'annonce en rouge, sans date calculée (RG-17)", async ({ page }) => {
   await page.goto("/amm/amm-006");
   const calc = card(page, "Calculer la fin du délai d'attente");
@@ -130,10 +144,11 @@ test("fiche : un usage interdit par le RCP s'annonce en rouge, sans date calcul�
 
   await category.selectOption("femelles dont le lait est destiné à la consommation");
   await expect(calc.getByRole("alert")).toContainText("Usage interdit par le RCP");
+  await expect(calc.getByRole("alert")).toContainText("Ne pas utiliser chez les femelles");
   await calc.getByLabel("Voie").selectOption("IM");
   await calc.getByLabel("Dernière administration").fill("2027-09-07T14:30");
-  await calc.getByRole("button", { name: "Calculer" }).click();
-  await expect(calc.locator(".banner.tone-rouge").last()).toContainText("Ne pas utiliser chez les femelles");
+  await expect(calc.getByRole("button", { name: "Calculer" })).toBeDisabled(); // CT-RCH-06
+  await expect(calc).toContainText("Aucun calcul pour un usage interdit.");
   await expect(calc).not.toContainText("Première collecte");
 
   await category.selectOption("aucune de ces catégories");

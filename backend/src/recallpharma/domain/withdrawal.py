@@ -62,6 +62,11 @@ class WithdrawalResult:
     formula: str | None = None
 
 
+def _num(d: Decimal) -> str:
+    """28.000 (NUMERIC en base) s'affiche 28 ; 1.50 s'affiche 1.5."""
+    return format(d.normalize(), "f")
+
+
 def _fmt(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%d %H:%M")
 
@@ -107,26 +112,26 @@ def compute_withdrawal_end(
     match unit:
         case WithdrawalUnit.MILKING:
             return WithdrawalResult(
-                Outcome.TEXT_ONLY, period.spc_text or f"{value} traites : voir le RCP, aucun calcul de date."
+                Outcome.TEXT_ONLY, period.spc_text or f"{_num(value)} traites : voir le RCP, aucun calcul de date."
             )
         case WithdrawalUnit.HOUR:
             earliest = local + timedelta(hours=float(value))
-            formula = f"{_fmt(local)} + {value} h = {_fmt(earliest)}, sans arrondi"
+            formula = f"{_fmt(local)} + {_num(value)} h = {_fmt(earliest)}, sans arrondi"
         case WithdrawalUnit.DAY:
             reached = local + timedelta(hours=24 * float(value))
             earliest = _next_day_start(reached)
-            formula = f"{_fmt(local)} + {value} × 24 h = {_fmt(reached)}, arrondi au début du jour suivant"
+            formula = f"{_fmt(local)} + {_num(value)} × 24 h = {_fmt(reached)}, arrondi au début du jour suivant"
         case WithdrawalUnit.DEGREE_DAY:
             if water_temperature_c is None or water_temperature_c <= 0:
                 return WithdrawalResult(
                     Outcome.MISSING_INPUT,
-                    f"Délai de {value} degrés-jours : saisir la température moyenne de l'eau pour calculer.",
+                    f"Délai de {_num(value)} degrés-jours : saisir la température moyenne de l'eau pour calculer.",
                 )
             days = math.ceil(value / water_temperature_c)
             reached = local + timedelta(days=days)
             earliest = _next_day_start(reached)
             formula = (
-                f"{value} degrés-jours ÷ {water_temperature_c} °C = {days} jours (arrondi à l'entier "
+                f"{_num(value)} degrés-jours ÷ {_num(water_temperature_c)} °C = {days} jours (arrondi à l'entier "
                 f"supérieur) ; {_fmt(local)} + {days} × 24 h = {_fmt(reached)}, "
                 "arrondi au début du jour suivant"
             )
