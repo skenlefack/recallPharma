@@ -79,12 +79,16 @@ test("consultation : recherche tolérante, bandeau rouge, délai d'attente, lot"
 test("recherche filtrée : Pays A, bovins, injectables, AMM valides, sans texte (CT-RCH-02)", async ({ page, request }) => {
   await page.goto("/");
   await page.getByRole("combobox", { name: "Juridiction", exact: true }).selectOption("PA");
+  await expect(page.getByLabel("Espèce cible")).toBeHidden(); // panneau des filtres fermé à l'ouverture
+  await page.locator("summary", { hasText: "Filtres" }).click();
   await page.getByLabel("Espèce cible").selectOption("bovins");
   await page.getByLabel("Forme pharmaceutique").selectOption("injectable");
   await page.getByLabel("Statut de l'AMM").selectOption("valide");
   await page.getByLabel("Seulement les AMM valables dans ce pays").check();
-  await page.getByRole("button", { name: "Rechercher" }).click();
+  await page.getByRole("button", { name: "Appliquer les filtres" }).click();
   await expect(page).toHaveURL(/species=bovins/);
+  await expect(page.locator("summary", { hasText: "Filtres" })).toContainText("4"); // filtres actifs, panneau refermé
+  await expect(page.getByLabel("Espèce cible")).toBeHidden();
 
   const api = await request.get(
     "http://localhost:8100/v1/search?jurisdiction=PA&applicable_only=true&species=bovins&form=injectable&status=valide&limit=100",

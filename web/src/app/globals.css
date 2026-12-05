@@ -666,6 +666,7 @@ button.icon-button:hover {
 }
 .home-hero-inner {
   position: relative;
+  z-index: 1; /* au-dessus de la vague : le panneau des filtres peut la recouvrir */
   width: min(1000px, 100%);
 }
 .home-hero h1 {
@@ -690,6 +691,7 @@ button.icon-button:hover {
 /* Barre de recherche : capsule blanche flottante, champs avec icônes, bouton en dégradé. */
 .hero-search {
   position: relative;
+  z-index: 2; /* panneau des filtres au-dessus des catégories */
   display: flex;
   align-items: center;
   gap: 4px;
@@ -850,45 +852,164 @@ button.icon-button:hover {
   text-transform: uppercase;
   color: rgb(255 255 255 / 72%);
 }
-/* Filtres de la recherche (CT-RCH-02) : reliés au formulaire par l'attribut form. */
-.hero-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px 10px;
-  margin-top: 18px;
+/* Filtres de la recherche (CT-RCH-02) : bouton dans la barre, panneau flottant fermé à l'ouverture de la page. */
+.hero-filter-toggle {
+  flex: none;
 }
-.hero-filters select,
-.hero-filter-check {
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 999px;
-  color: #fff;
-  font-size: 0.86rem;
-  font-weight: 600;
-  background: rgb(4 30 48 / 45%);
-  border: 1px solid rgb(255 255 255 / 35%);
-  backdrop-filter: blur(8px);
-}
-.hero-filters select {
-  width: auto;
-  max-width: 100%;
-  cursor: pointer;
-}
-.hero-filters select option {
-  color: #10212e;
-}
-.hero-filter-check {
-  height: auto;
-  min-height: 36px;
+.hero-filter-toggle > summary {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  height: 56px;
+  padding: 0 18px;
+  border-radius: 999px;
+  color: #5e7180;
+  font-weight: 700;
+  font-size: 0.95rem;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: background 0.25s ease, color 0.25s ease;
+}
+.hero-filter-toggle > summary::-webkit-details-marker {
+  display: none;
+}
+.hero-filter-toggle > summary:hover,
+.hero-filter-toggle[open] > summary {
+  background: #eef4f8;
+  color: var(--accent-ink);
+}
+.hero-filter-toggle > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.hero-filter-count {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: #fff;
+  background: var(--accent-ink);
+}
+.hero-filter-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 12px);
+  right: 0;
+  width: min(560px, 100%);
+  padding: 18px 20px 16px;
+  border-radius: 18px;
+  color: #13212d;
+  background: #fff;
+  box-shadow: 0 24px 60px -12px rgb(0 0 0 / 45%);
+  animation: hero-filter-in 0.18s ease-out;
+}
+@keyframes hero-filter-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.hero-filter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.hero-filter-head strong {
+  font-size: 1rem;
+}
+.hero-search .hero-filter-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  color: #5e7180;
+  background: #eef4f8;
+  box-shadow: none;
+}
+.hero-search .hero-filter-close:hover {
+  color: #13212d;
+  background: #dbe4ea;
+}
+.hero-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px 14px;
+}
+.hero-filter-grid > label {
+  display: grid;
+  align-content: end;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #5e7180;
+}
+.hero-search .hero-filter-grid select {
+  height: 42px;
+  max-width: none;
+  width: 100%;
+  padding: 0 12px;
+  border: 1px solid #d9e3ea;
+  border-radius: 10px;
+  background: #f6f9fb;
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #13212d;
+}
+.hero-search .hero-filter-grid select:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.hero-filter-grid > .hero-filter-check {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f6f9fb;
+  font-size: 0.9rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #13212d;
   cursor: pointer;
 }
-.hero-filter-check input {
-  accent-color: var(--warm);
+.hero-search .hero-filter-check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  accent-color: var(--accent-ink);
+}
+.hero-filter-check small {
+  display: block;
+  margin-top: 2px;
+  font-weight: 500;
+  color: #5e7180;
+}
+.hero-filter-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #e6edf2;
+}
+.hero-filter-actions a {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: #5e7180;
 }
 .hero-category {
   --cat: var(--accent);
@@ -980,6 +1101,18 @@ button.icon-button:hover {
   .hero-submit {
     flex: 1 1 100%;
     justify-content: center;
+  }
+  .hero-filter-toggle {
+    flex: 1;
+  }
+  .hero-filter-toggle > summary {
+    justify-content: center;
+  }
+  .hero-filter-panel {
+    width: 100%;
+  }
+  .hero-filter-grid {
+    grid-template-columns: 1fr;
   }
   .hero-categories {
     gap: 8px;

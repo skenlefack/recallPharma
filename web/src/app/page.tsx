@@ -20,6 +20,7 @@ import {
   WormIcon,
 } from "@/components/icons";
 import { CountUp } from "@/components/CountUp";
+import { FilterPopover } from "@/components/FilterPopover";
 import { AssessmentLine, NoticeBox, statusTone } from "@/components/regulatory";
 import { Wave } from "@/components/Wave";
 import { type Alert, ApiError, type Category, type Jurisdiction, type Schemas, type SearchResult, api, query } from "@/lib/api";
@@ -87,6 +88,7 @@ export default async function SearchPage({ searchParams }: Props) {
   const status = filters.statuses.includes(params.status ?? "") ? params.status : undefined;
   const applicableOnly = params.applicable_only === "true" && jurisdiction !== "";
   const filtered = species !== undefined || form !== undefined || status !== undefined;
+  const activeFilters = [species, form, status].filter((f) => f !== undefined).length + (applicableOnly ? 1 : 0);
   const searching = q.trim().length >= 2 || active !== undefined || filtered;
   const alerts = searching ? [] : await api<Alert[]>("/v1/alerts").catch(() => [] as Alert[]);
   let result: SearchResult | null = null;
@@ -172,40 +174,59 @@ export default async function SearchPage({ searchParams }: Props) {
               <span className="sr-only">À la date du</span>
               <input type="date" name="as_of" defaultValue={as_of} aria-label="À la date du" />
             </label>
+            <FilterPopover count={activeFilters}>
+              <div className="hero-filter-grid">
+                <label>
+                  Espèce cible
+                  <select name="species" defaultValue={species ?? ""}>
+                    <option value="">Toutes les espèces</option>
+                    {filters.species.map((sp) => (
+                      <option key={sp}>{sp}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Forme pharmaceutique
+                  <select name="form" defaultValue={form?.code ?? ""}>
+                    <option value="">Toutes les formes</option>
+                    {filters.forms.map((f) => (
+                      <option key={f.code} value={f.code}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Statut de l&apos;AMM
+                  <select name="status" defaultValue={status ?? ""}>
+                    <option value="">Tous les statuts</option>
+                    {filters.statuses.map((st) => (
+                      <option key={st} value={st}>
+                        AMM {st}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="hero-filter-check">
+                  <input type="checkbox" name="applicable_only" value="true" defaultChecked={applicableOnly} />
+                  <span>
+                    Seulement les AMM valables dans ce pays
+                    <small>Choisir d&apos;abord une juridiction</small>
+                  </span>
+                </label>
+              </div>
+              <div className="hero-filter-actions">
+                <Link href={`/${query({ q, category: active?.code, jurisdiction, as_of })}`}>Réinitialiser</Link>
+                <button type="submit">
+                  Appliquer les filtres
+                </button>
+              </div>
+            </FilterPopover>
             <button type="submit" className="hero-submit" aria-label="Rechercher" title="Rechercher">
               <SearchIcon size={18} />
               <span>Rechercher</span>
             </button>
           </form>
-          <div className="hero-filters" role="group" aria-label="Filtres de la recherche">
-            <span className="hero-categories-label">Filtrer</span>
-            <select name="species" form="recherche" defaultValue={species ?? ""} aria-label="Espèce cible">
-              <option value="">Toutes les espèces</option>
-              {filters.species.map((sp) => (
-                <option key={sp}>{sp}</option>
-              ))}
-            </select>
-            <select name="form" form="recherche" defaultValue={form?.code ?? ""} aria-label="Forme pharmaceutique">
-              <option value="">Toutes les formes</option>
-              {filters.forms.map((f) => (
-                <option key={f.code} value={f.code}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-            <select name="status" form="recherche" defaultValue={status ?? ""} aria-label="Statut de l'AMM">
-              <option value="">Tous les statuts</option>
-              {filters.statuses.map((st) => (
-                <option key={st} value={st}>
-                  AMM {st}
-                </option>
-              ))}
-            </select>
-            <label className="hero-filter-check">
-              <input type="checkbox" name="applicable_only" value="true" form="recherche" defaultChecked={applicableOnly} />
-              Seulement les AMM valables dans ce pays
-            </label>
-          </div>
           <nav className="hero-categories" aria-label="Catégories de médicaments">
             <span className="hero-categories-label">Parcourir</span>
             {categories.map((c) => {
