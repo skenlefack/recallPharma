@@ -16,6 +16,14 @@ const PENDING = "en attente d'approbation";
 const STATE_CLASS: Record<string, string> = { [PENDING]: "pending", approuvé: "on", rejeté: "off" };
 
 /** EXF-ADM-04, CU-37 : proposer une version d'un paramètre ; un second administrateur fonctionnel l'approuve. */
+/** Valeur lisible selon le type : jours, années (0 : illimitée), liste de substances ou texte. */
+function shown(kind: string, value: unknown): string {
+  if (kind === "jours") return `${value} jours`;
+  if (kind === "années") return Number(value) === 0 ? "durée illimitée" : `${value} ans`;
+  if (kind === "substances") return Array.isArray(value) && value.length ? value.join(", ") : "aucune substance interdite";
+  return String(value);
+}
+
 export function ParametersManager({ data, jurisdictions, canManage, selfId }: Props) {
   const router = useRouter();
   const [changes, setChanges] = useState(data.changes); // tenues ici : la liste suit sans attendre le rafraîchissement
@@ -55,7 +63,15 @@ export function ParametersManager({ data, jurisdictions, canManage, selfId }: Pr
     const body = {
       key: p.key,
       jurisdiction: p.per_jurisdiction ? String(f.get("jurisdiction")) : null,
-      value: p.kind === "jours" ? Number(f.get("value")) : String(f.get("value")),
+      value:
+        p.kind === "jours" || p.kind === "années"
+          ? Number(f.get("value"))
+          : p.kind === "substances"
+            ? String(f.get("value") ?? "")
+                .split(/[,;]+/)
+                .map((x) => x.trim())
+                .filter(Boolean)
+            : String(f.get("value")),
       effective_from: String(f.get("effective_from")),
       reason: String(f.get("reason")),
     };
@@ -99,7 +115,7 @@ export function ParametersManager({ data, jurisdictions, canManage, selfId }: Pr
               <li key={c.id}>
                 <div>
                   <strong>{label(c.key)}</strong> · {scope(c.jurisdiction)} · à partir du {c.effective_from}
-                  <div className="param-value">{String(c.value)}</div>
+                  <div className="param-value">{shown(data.parameters.find((x) => x.key === c.key)?.kind ?? "texte", c.value)}</div>
                   <div className="small muted">
                     Proposé par {c.proposed_by} : {c.reason}
                   </div>
@@ -158,7 +174,7 @@ export function ParametersManager({ data, jurisdictions, canManage, selfId }: Pr
                 <tr key={v.jurisdiction ?? "*"}>
                   <td className="small">{scope(v.jurisdiction)}</td>
                   <td className="param-value">
-                    {p.kind === "jours" ? `${v.value} jours` : String(v.value)}
+                    {shown(p.kind, v.value)}
                     {v.is_default && <span className="small muted"> · valeur par défaut</span>}
                   </td>
                 </tr>
@@ -180,6 +196,12 @@ export function ParametersManager({ data, jurisdictions, canManage, selfId }: Pr
                     </select>
                   </label>
                 )}
+                {p.kind === "années" && (
+                  <label>
+                    Nouvelle durée (années ; 0 : illimitée)
+                    <input name="value" type="number" required min={0} max={p.maximum ?? undefined} defaultValue={Number(p.values[0]?.value)} />
+                  </label>
+                )}
                 {p.kind === "jours" && (
                   <label>
                     Nouvelle valeur (jours)
@@ -198,6 +220,12 @@ export function ParametersManager({ data, jurisdictions, canManage, selfId }: Pr
                   <input name="effective_from" type="date" required min={data.as_of} defaultValue={data.as_of} />
                 </label>
               </div>
+              {p.kind === "substances" && (
+                <label>
+                  Nouvelle liste (dénominations communes, séparées par des virgules ; vide : aucune substance interdite)
+                  <input name="value" placeholder="chloramphénicol, colistine" />
+                </label>
+              )}
               {p.kind === "texte" && (
                 <label>
                   Nouveau texte
@@ -240,7 +268,7 @@ export function ParametersManager({ data, jurisdictions, canManage, selfId }: Pr
                     <strong>{label(c.key)}</strong>
                     <div className="muted">{scope(c.jurisdiction)}</div>
                   </td>
-                  <td className="small">{String(c.value)}</td>
+                  <td className="small">{shown(data.parameters.find((x) => x.key === c.key)?.kind ?? "texte", c.value)}</td>
                   <td className="small">{c.effective_from}</td>
                   <td>
                     <span className={`admin-state ${STATE_CLASS[c.state] ?? ""}`}>{c.state}</span>

@@ -88,3 +88,45 @@ def test_reverification_delay_per_jurisdiction(client: TestClient) -> None:
     assert not due(date(2027, 9, 14))  # veille de la date d'effet : 180 jours s'appliquent encore
     values = {v["jurisdiction"]: v["value"] for v in parameter(client, "reverification_days", "2027-09-15")["values"]}
     assert values["PA"] == 90 and all(v == 180 for j, v in values.items() if j != "PA")
+
+
+def test_jurisdiction_rules_are_versioned_and_replayed_ct_reg_06(client: TestClient) -> None:
+    """Durée de validité et liste des substances interdites : nouvelle version après double approbation ; une demande
+    rejouée à une date antérieure applique l'ancienne."""
+
+    def approve(key: str, value: object) -> None:
+        r = propose(client, key=key, jurisdiction="PA", value=value, effective_from="2027-09-15")
+        assert r.status_code == 201, r.text
+        assert decide(client, r.json()["id"], approve=True).json()["state"] == "approuvé"
+
+    def sheet(ma: str, as_of: str) -> dict[str, Any]:
+        return dict(client.get(f"/v1/authorisations/{ma}", params={"as_of": as_of}).json())
+
+    def banned(as_of: str) -> bool:
+        return any(b["rule"] == "RG-19" for b in sheet("amm-012", as_of)["assessment"]["banners"])
+
+    # amm-006 : octroi le 2022-03-01, échéance calculée à 5 ans ; amm-012 contient de la colistine.
+    assert sheet("amm-006", "2027-09-20")["assessment"]["status"] == "expirée, à confirmer"
+    assert not banned("2027-09-20")
+    unknown = propose(
+        client, key="banned_substances", jurisdiction="PA", value=["inconnue"], effective_from="2027-09-15"
+    )
+    assert unknown.status_code == 422
+
+    approve("validity_years", 10)
+    approve("banned_substances", ["colistine"])
+
+    now = sheet("amm-006", "2027-09-20")
+    assert now["assessment"]["status"] == "valide" and now["assessment"]["expiry_date"] == "2032-03-01"
+    assert banned("2027-09-20")
+    replayed = sheet("amm-006", "2027-09-14")  # veille de la date d'effet : l'ancienne version s'applique
+    assert replayed["assessment"]["status"] == "expirée, à confirmer"
+    assert replayed["assessment"]["expiry_date"] == "2027-03-01"
+    assert not banned("2027-09-14")
+
+    params = client.get("/v1/admin/parameters", headers=as_user(AUDITOR), params={"as_of": "2027-09-15"}).json()
+    values = {p["key"]: {v["jurisdiction"]: v for v in p["values"]} for p in params["parameters"]}
+    assert values["validity_years"]["PA"] == {"jurisdiction": "PA", "value": 10, "is_default": False}
+    assert values["validity_years"]["PB"] == {"jurisdiction": "PB", "value": 5, "is_default": True}
+    assert values["banned_substances"]["PB"]["value"] == ["chloramphénicol"]
+    assert values["banned_substances"]["PA"]["value"] == ["colistine"]

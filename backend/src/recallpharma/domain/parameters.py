@@ -7,8 +7,8 @@ Fonctions pures : la persistance est faite par la couche base.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 from typing import Any
@@ -29,8 +29,8 @@ class ParameterDef:
     key: str
     label: str
     rule: str
-    kind: str  # « jours » ou « texte »
-    default: int | str
+    kind: str  # « jours », « texte », « années » ou « substances »
+    default: int | str | None  # None : valeur propre à chaque juridiction (référentiel chargé)
     per_jurisdiction: bool = False
     minimum: int = 0
     maximum: int = 0
@@ -50,6 +50,25 @@ PARAMETERS: tuple[ParameterDef, ...] = (
         per_jurisdiction=True,
         minimum=30,
         maximum=730,
+    ),
+    # Règles de la juridiction (EXF-REG-01, CT-REG-06) : sans version approuvée, la valeur chargée avec la juridiction.
+    ParameterDef(
+        "validity_years",
+        "Durée de validité d'une AMM (années ; 0 : illimitée)",
+        "RG-04",
+        "années",
+        None,
+        per_jurisdiction=True,
+        minimum=0,
+        maximum=50,
+    ),
+    ParameterDef(
+        "banned_substances",
+        "Substances interdites dans la juridiction (DCI, liste communiquée)",
+        "RG-19",
+        "substances",
+        None,
+        per_jurisdiction=True,
     ),
     _text("banner.do_not_dispense", "do_not_dispense", "Consigne des bandeaux de suspension et de retrait", "RG-15"),
     _text("banner.renewal_pending", "renewal_pending", "Bandeau « renouvellement en instance »", "RG-03"),
@@ -75,12 +94,22 @@ class Change:
 
 @dataclass(frozen=True, slots=True)
 class Effective:
+    """Valeurs en vigueur à une date ; chaque dictionnaire ne porte que les juridictions qu'un changement touche."""
+
     texts: BannerTexts
-    reverification_days: dict[str, int]  # juridiction → jours, quand un changement s'applique
+    reverification_days: dict[str, int]
+    validity_years: dict[str, int | None] = field(default_factory=dict)  # None : durée illimitée
+    banned_substances: dict[str, frozenset[str]] = field(default_factory=dict)
 
     def jurisdiction(self, j: Jurisdiction) -> Jurisdiction:
-        days = self.reverification_days.get(j.code)
-        return j if days is None else replace(j, reverification_days=days)
+        if j.code in self.reverification_days:
+            j = replace(j, reverification_days=self.reverification_days[j.code])
+        if j.code in self.validity_years:
+            j = replace(j, validity_years=self.validity_years[j.code])
+        if j.code in self.banned_substances:
+            # Une liste versionnée est une liste communiquée, même vide.
+            j = replace(j, banned_substances=self.banned_substances[j.code], banned_list_communicated=True)
+        return j
 
 
 DEFAULTS = Effective(DEFAULT_TEXTS, {})
@@ -96,13 +125,22 @@ def value_at(changes: Iterable[Change], key: str, jurisdiction: str | None, as_o
 
 def effective(changes: Iterable[Change], jurisdictions: Iterable[str], as_of: date) -> Effective:
     changes = list(changes)
+    jurisdictions = list(jurisdictions)
     texts = BannerTexts(**{field: value_at(changes, key, None, as_of) for key, field in _TEXT_FIELDS.items()})
     days = {
         j: int(v)
         for j in jurisdictions
         if (v := value_at(changes, "reverification_days", j, as_of)) != BY_KEY["reverification_days"].default
     }
-    return Effective(texts, days)
+    validity = {
+        j: (None if int(v) == 0 else int(v))
+        for j in jurisdictions
+        if (v := value_at(changes, "validity_years", j, as_of)) is not None
+    }
+    banned = {
+        j: frozenset(v) for j in jurisdictions if (v := value_at(changes, "banned_substances", j, as_of)) is not None
+    }
+    return Effective(texts, days, validity, banned)
 
 
 def _require_functional_admin(actor: Actor) -> None:
@@ -111,8 +149,14 @@ def _require_functional_admin(actor: Actor) -> None:
 
 
 def check_proposal(
-    actor: Actor, key: str, jurisdiction: str | None, value: Any, effective_from: date, today: date
-) -> int | str:
+    actor: Actor,
+    key: str,
+    jurisdiction: str | None,
+    value: Any,
+    effective_from: date,
+    today: date,
+    known_substances: Collection[str] = (),
+) -> int | str | list[str]:
     """Contrôle d'une proposition ; rend la valeur normalisée."""
     _require_functional_admin(actor)
     definition = BY_KEY.get(key)
@@ -126,13 +170,22 @@ def check_proposal(
     check_scope(actor, jurisdiction)
     if effective_from < today:
         raise WorkflowError("invalid_parameter", "La date d'effet ne peut pas être passée")
-    if definition.kind == "jours":
+    if definition.kind in ("jours", "années"):
+        unit = definition.kind
         if isinstance(value, bool) or not isinstance(value, int | str) or not str(value).strip().isdigit():
-            raise WorkflowError("invalid_parameter", "Nombre de jours attendu")
-        days = int(value)
-        if not definition.minimum <= days <= definition.maximum:
-            raise WorkflowError("invalid_parameter", f"Entre {definition.minimum} et {definition.maximum} jours")
-        return days
+            raise WorkflowError("invalid_parameter", f"Nombre de {unit} attendu")
+        number = int(value)
+        if not definition.minimum <= number <= definition.maximum:
+            raise WorkflowError("invalid_parameter", f"Entre {definition.minimum} et {definition.maximum} {unit}")
+        return number
+    if definition.kind == "substances":
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise WorkflowError("invalid_parameter", "Liste de dénominations communes attendue")
+        ids = sorted({v.strip() for v in value if v.strip()})
+        unknown = [v for v in ids if v not in known_substances]
+        if unknown:
+            raise WorkflowError("invalid_parameter", "Substance inconnue : " + ", ".join(unknown))
+        return ids
     text = " ".join(str(value).split())
     if not TEXT_LENGTH[0] <= len(text) <= TEXT_LENGTH[1]:
         raise WorkflowError("invalid_parameter", f"Texte de {TEXT_LENGTH[0]} à {TEXT_LENGTH[1]} caractères")

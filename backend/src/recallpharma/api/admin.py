@@ -616,7 +616,7 @@ class ParameterChangeOut(BaseModel):
     id: int
     key: str
     jurisdiction: str | None
-    value: int | str
+    value: int | str | list[str]
     effective_from: date
     reason: str
     state: str
@@ -629,7 +629,7 @@ class ParameterChangeOut(BaseModel):
 
 class ParameterValueOut(BaseModel):
     jurisdiction: str | None  # None : paramètre commun à toutes les juridictions
-    value: int | str  # en vigueur à la date demandée
+    value: int | str | list[str]  # en vigueur à la date demandée ; années : 0 = illimitée
     is_default: bool
 
 
@@ -638,7 +638,7 @@ class ParameterOut(BaseModel):
     label: str
     rule: str
     kind: str
-    default: int | str
+    default: int | str | None  # None : valeur chargée avec chaque juridiction
     per_jurisdiction: bool
     minimum: int | None
     maximum: int | None
@@ -654,7 +654,7 @@ class ParametersOut(BaseModel):
 class ParameterChangeIn(BaseModel):
     key: str
     jurisdiction: str | None = None
-    value: int | str
+    value: int | str | list[str]
     effective_from: date
     reason: str = Field(min_length=5, max_length=500)
 
@@ -668,18 +668,28 @@ def _change_out(ch: m.ParameterChange) -> ParameterChangeOut:
     return ParameterChangeOut.model_validate(ch, from_attributes=True)
 
 
+def _loaded(row: m.Jurisdiction, key: str) -> int | list[str]:
+    if key == "validity_years":
+        return row.validity_years or 0
+    return sorted(row.banned_substances)
+
+
 @router.get("/parameters", response_model=ParametersOut)
 def list_parameters(db: DB, actor: ActorDep, as_of: date | None = None) -> ParametersOut:
     _require(actor, READERS)
     day = as_of or today()
     changes = approved_changes(db)
-    codes = list(db.scalars(select(m.Jurisdiction.code).order_by(m.Jurisdiction.code)))
+    rows = {j.code: j for j in db.scalars(select(m.Jurisdiction).order_by(m.Jurisdiction.code))}
     out = []
     for d in prm.PARAMETERS:
-        scopes: list[str | None] = list(codes) if d.per_jurisdiction else [None]
+        scopes: list[str | None] = list(rows) if d.per_jurisdiction else [None]
         values = []
         for j in scopes:
             v = prm.value_at(changes, d.key, j, day)
+            if v is None and j is not None:  # aucune version : la valeur chargée avec la juridiction
+                v = _loaded(rows[j], d.key)
+                values.append(ParameterValueOut(jurisdiction=j, value=v, is_default=True))
+                continue
             values.append(ParameterValueOut(jurisdiction=j, value=v, is_default=v == d.default))
         out.append(
             ParameterOut(
@@ -703,7 +713,8 @@ def propose_change(db: DB, actor: ActorDep, body: ParameterChangeIn) -> Paramete
     """Nouvelle version d'un paramètre, sans effet avant l'approbation d'un second administrateur fonctionnel."""
     if body.jurisdiction is not None and db.get(m.Jurisdiction, body.jurisdiction) is None:
         raise Problem(422, "validation", "Juridiction inconnue")
-    value = prm.check_proposal(actor, body.key, body.jurisdiction, body.value, body.effective_from, today())
+    known = set(db.scalars(select(m.Substance.inn_name))) if body.key == "banned_substances" else set()
+    value = prm.check_proposal(actor, body.key, body.jurisdiction, body.value, body.effective_from, today(), known)
     ch = m.ParameterChange(
         key=body.key,
         jurisdiction=body.jurisdiction,

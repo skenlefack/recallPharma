@@ -2274,7 +2274,7 @@ export interface components {
             /** Jurisdiction */
             jurisdiction?: string | null;
             /** Value */
-            value: number | string;
+            value: number | string | string[];
             /**
              * Effective From
              * Format: date
@@ -2292,7 +2292,7 @@ export interface components {
             /** Jurisdiction */
             jurisdiction: string | null;
             /** Value */
-            value: number | string;
+            value: number | string | string[];
             /**
              * Effective From
              * Format: date
@@ -2327,7 +2327,7 @@ export interface components {
             /** Kind */
             kind: string;
             /** Default */
-            default: number | string;
+            default: number | string | null;
             /** Per Jurisdiction */
             per_jurisdiction: boolean;
             /** Minimum */
@@ -2342,7 +2342,7 @@ export interface components {
             /** Jurisdiction */
             jurisdiction: string | null;
             /** Value */
-            value: number | string;
+            value: number | string | string[];
             /** Is Default */
             is_default: boolean;
         };

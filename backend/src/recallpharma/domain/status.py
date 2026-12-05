@@ -38,7 +38,8 @@ def visible_events(ma: MarketingAuthorisation, as_of: date, known_at: date | Non
 
 
 def effective_expiry(ma: MarketingAuthorisation, jurisdiction: Jurisdiction, events: list[RegulatoryEvent]) -> Expiry:
-    """RG-04 : l'échéance lue dans la source prime ; sinon dernier octroi ou renouvellement + durée."""
+    """RG-04 : l'échéance lue dans la source prime ; sinon dernier octroi ou renouvellement + durée en vigueur dans la
+    juridiction. Une échéance enregistrée comme calculée se recalcule : elle suit la durée versionnée (CT-REG-06)."""
     renewals = [e for e in events if e.type is EventType.RENEWAL]
     if renewals:
         last = renewals[-1]
@@ -47,8 +48,8 @@ def effective_expiry(ma: MarketingAuthorisation, jurisdiction: Jurisdiction, eve
         if jurisdiction.validity_years is None:
             return Expiry(None, computed=False)
         return Expiry(add_years(last.effective_date, jurisdiction.validity_years), computed=True)
-    if ma.expiry_date is not None:
-        return Expiry(ma.expiry_date, computed=ma.expiry_is_computed)
+    if ma.expiry_date is not None and not ma.expiry_is_computed:
+        return Expiry(ma.expiry_date, computed=False)
     if jurisdiction.validity_years is None:
         return Expiry(None, computed=False)
     return Expiry(add_years(ma.grant_date, jurisdiction.validity_years), computed=True)

@@ -16,7 +16,7 @@ export default async function AdminParameters() {
           <span className="section-kicker">Paramétrage</span>
           <h1>Paramètres</h1>
           <p className="muted">
-            Textes des bandeaux et délai de revérification, modifiés sans livraison de code. Chaque changement est une
+            Textes des bandeaux, délai de revérification, durée de validité des AMM et liste des substances interdites par juridiction, modifiés sans livraison de code. Chaque changement est une
             version datée : il ne s&apos;applique qu&apos;après l&apos;approbation d&apos;un second administrateur
             fonctionnel, et seulement à partir de sa date d&apos;effet. Valeurs en vigueur au {data.as_of}.
           </p>

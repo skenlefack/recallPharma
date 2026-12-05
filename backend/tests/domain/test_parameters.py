@@ -31,6 +31,33 @@ def test_only_approved_versions_whose_date_has_come_apply() -> None:
     assert p.effective([], ["PA"], TODAY) == p.DEFAULTS
 
 
+def test_validity_and_banned_list_are_versioned_per_jurisdiction_ct_reg_06() -> None:
+    base = Jurisdiction("PA", "Pays A", "pays", "UTC", 5)
+    changes = [
+        p.Change("validity_years", "PA", 10, date(2027, 9, 15), 0),
+        p.Change("validity_years", "PB", 0, date(2027, 9, 15), 1),  # 0 : durée illimitée
+        p.Change("banned_substances", "PA", ["colistine"], date(2027, 9, 15), 2),
+    ]
+    before = p.effective(changes, ["PA", "PB"], date(2027, 9, 14)).jurisdiction(base)
+    assert (before.validity_years, before.banned_substances, before.banned_list_communicated) == (5, frozenset(), False)
+    eff = p.effective(changes, ["PA", "PB"], date(2027, 9, 15))
+    after = eff.jurisdiction(base)
+    assert (after.validity_years, after.banned_substances, after.banned_list_communicated) == (
+        10,
+        frozenset({"colistine"}),
+        True,
+    )
+    assert eff.jurisdiction(Jurisdiction("PB", "Pays B", "pays", "UTC", 5)).validity_years is None
+    known = {"colistine", "florfénicol"}
+    assert p.check_proposal(ADMIN, "validity_years", "PA", "10", TODAY, TODAY) == 10
+    assert p.check_proposal(ADMIN, "banned_substances", "PA", [" colistine", "colistine"], TODAY, TODAY, known) == [
+        "colistine"
+    ]
+    for key, value in (("validity_years", 51), ("banned_substances", ["inconnue"]), ("banned_substances", "colistine")):
+        with pytest.raises(WorkflowError):
+            p.check_proposal(ADMIN, key, "PA", value, TODAY, TODAY, known)
+
+
 def test_proposal_checks() -> None:
     assert p.check_proposal(ADMIN, "reverification_days", "PA", "90", TODAY, TODAY) == 90
     text = p.check_proposal(ADMIN, "banner.renewal_pending", None, "  Renouvellement   en cours. ", TODAY, TODAY)
