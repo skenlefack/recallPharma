@@ -1,0 +1,126 @@
+# RecallPharma sur le serveur partagé avec RecallVet et RecallFarm (Infomaniak, 1 vCPU, 2 Go + 2 Go de swap).
+# Démonstration uniquement (jeu fictif A10) : ops/deploy/infomaniak/deploy.sh construit les images sur le poste,
+# les transfère par SSH, puis lance ce fichier dans /home/ubuntu/recallpharma (secrets dans .env, créé une fois).
+# Pas de port public : le nginx de RecallVet (80/443) relaie recallpharma.com vers le web par le réseau partagé
+# « recallvet_recallvet » ; le port 127.0.0.1:8091 sert aux contrôles par SSH. Keycloak reste interne : le BFF lui
+# transmet identifiant et mot de passe par le canal serveur, le navigateur ne le voit jamais.
+# Sans processeur graphique ni mémoire pour un modèle, ni passerelle d'IA ni Ollama : le Copilot est indisponible et
+# la recherche dans les RCP reste en plein texte. Les limites de mémoire protègent les deux autres applications.
+
+name: recallpharma
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-backend-env: &backend-env
+  RECALLPHARMA_DATABASE_URL: postgresql+psycopg://recallpharma:${POSTGRES_PASSWORD}@db:5432/recallpharma
+  RECALLPHARMA_REFERENCE_DATE: "2027-09-07"  # date du jeu A10
+  RECALLPHARMA_OIDC_ISSUER: http://keycloak:8080/realms/recallpharma
+  RECALLPHARMA_OIDC_JWKS_URL: http://keycloak:8080/realms/recallpharma/protocol/openid-connect/certs
+  RECALLPHARMA_KEYCLOAK_ADMIN_URL: http://keycloak:8080
+  RECALLPHARMA_KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET}
+  RECALLPHARMA_MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY}
+  RECALLPHARMA_COPILOT_TOKEN_SECRET: ${COPILOT_TOKEN_SECRET}
+  RECALLPHARMA_EMBED_TIMEOUT_S: "1"
+  RECALLPHARMA_STORAGE_DIR: /app/var/documents
+
+services:
+  db:
+    <<: *restart
+    image: pgvector/pgvector:pg17
+    mem_limit: 256m
+    command: ["postgres", "-c", "shared_buffers=48MB", "-c", "effective_cache_size=128MB", "-c", "work_mem=4MB",
+              "-c", "maintenance_work_mem=32MB", "-c", "max_connections=40"]
+    environment:
+      POSTGRES_DB: recallpharma
+      POSTGRES_USER: recallpharma
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/10-keycloak.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recallpharma -d recallpharma"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+
+  keycloak:
+    <<: *restart
+    image: quay.io/keycloak/keycloak:26.0.7
+    mem_limit: 640m
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: recallpharma
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KC_HOSTNAME: http://keycloak:8080  # émetteur des jetons, identique pour l'API et le BFF
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      JAVA_OPTS_KC_HEAP: -Xms64m -Xmx288m -XX:MaxMetaspaceSize=192m
+    volumes:
+      - ./realm-recallpharma.json:/opt/keycloak/data/import/realm-recallpharma.json:ro
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+    networks: [backend]
+
+  init:
+    image: recallpharma/api:${TAG:-latest}
+    command: ["recallpharma-init"]
+    mem_limit: 320m
+    environment: *backend-env
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [backend]
+
+  api:
+    <<: *restart
+    image: recallpharma/api:${TAG:-latest}
+    mem_limit: 320m
+    environment: *backend-env
+    volumes:
+      - documents:/app/var/documents
+    depends_on:
+      init: {condition: service_completed_successfully}
+      keycloak: {condition: service_healthy}
+    networks: [backend]
+
+  web:
+    <<: *restart
+    image: recallpharma/web:${TAG:-latest}
+    mem_limit: 256m
+    environment:
+      RECALLPHARMA_API_URL: http://api:8000
+      RECALLPHARMA_OIDC_ISSUER: http://keycloak:8080/realms/recallpharma
+      RECALLPHARMA_OIDC_CLIENT_SECRET: ${KEYCLOAK_WEB_CLIENT_SECRET}
+      RECALLPHARMA_SESSION_SECRET: ${SESSION_SECRET}
+      RECALLPHARMA_PUBLIC_URL: https://${DOMAIN:-recallpharma.com}
+      NODE_OPTIONS: --max-old-space-size=192
+    ports:
+      - "127.0.0.1:8091:3000"
+    depends_on:
+      - api
+    networks:
+      backend: {}
+      recallvet:
+        aliases: [recallpharma-web]
+
+volumes:
+  pgdata:
+  documents:
+
+networks:
+  backend:
+    internal: true  # ni l'API ni Keycloak ne sortent sur Internet
+  recallvet:
+    name: recallvet_recallvet
+    external: true

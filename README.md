@@ -75,6 +75,22 @@ Keycloak importe le royaume au premier démarrage (console : http://localhost:82
 
 La documentation interactive de l'API est servie sur http://localhost:8000/docs.
 
+## Démonstration en ligne (recallpharma.com)
+
+Serveur Infomaniak partagé avec RecallVet et RecallFarm (1 processeur, 2 Go de mémoire) :
+
+```bash
+SSH_KEY=/c/dev/recallvet/key/recallVETServerKey ops/deploy/infomaniak/deploy.sh
+```
+
+Le script construit les images sur le poste, les transfère par SSH et lance `ops/deploy/infomaniak/docker-compose.yml`
+dans `/home/ubuntu/recallpharma`. Les secrets sont tirés au hasard au premier déploiement (`.env` du serveur, conservé
+ensuite) ; ils remplacent les secrets de développement des clients du royaume. Le site entre dans le nginx de RecallVet
+(`ssl/sites/recallpharma.conf`) par le réseau partagé, sans port public. La configuration est contrôlée (`nginx -t`)
+avant chaque rechargement. Le certificat Let's Encrypt est demandé dès que le domaine pointe sur le serveur : relancer le
+script après la mise en place du DNS. Keycloak reste interne. Le Copilot est indisponible (pas de mémoire pour un
+modèle) et la recherche dans les RCP reste en plein texte. Comptes : ceux du royaume de démonstration.
+
 ## Circuit de validation
 
 On se connecte sur la page `/connexion` du site ; Keycloak reste l'annuaire (comptes, rôles, verrouillage après 5 échecs) sans jamais être affiché. L'API attend un jeton `Authorization: Bearer` émis par le royaume `recallpharma` pour l'audience `recallpharma-api` ; les rôles du jeton font foi, et les contrôles restent ceux du domaine. Le mode `RECALLPHARMA_AUTH_MODE=dev` (compte désigné par l'en-tête `X-RecallPharma-User`) ne sert qu'aux tests automatiques. Comptes du jeu A10 :
