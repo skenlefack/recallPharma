@@ -88,7 +88,7 @@ dans `/home/ubuntu/recallpharma`. Les secrets sont tirés au hasard au premier d
 ensuite) ; ils remplacent les secrets de développement des clients du royaume. Le site entre dans le nginx de RecallVet
 (`ssl/sites/recallpharma.conf`) par le réseau partagé, sans port public. La configuration est contrôlée (`nginx -t`)
 avant chaque rechargement. Le certificat Let's Encrypt est demandé dès que le domaine pointe sur le serveur : relancer le
-script après la mise en place du DNS. Keycloak reste interne. Le Copilot est indisponible (pas de mémoire pour un
+script après la mise en place du DNS. Le certbot de RecallVet renouvelle le certificat et une tâche cron du serveur recharge nginx chaque nuit à 4 h 30 (UTC). Keycloak reste interne. Le Copilot est indisponible (pas de mémoire pour un
 modèle) et la recherche dans les RCP reste en plein texte. Comptes : ceux du royaume de démonstration.
 
 ## Circuit de validation
