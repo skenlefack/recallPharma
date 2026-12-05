@@ -1,7 +1,8 @@
 """Administration : tableau de bord, comptes et rôles, alertes, AMM, paramètres, signalements du Copilot, journal.
 
-Accès : administrateurs fonctionnel et technique, auditeur (lecture seule) ; l'évaluateur de pharmacovigilance gère
-les alertes. Chaque écriture est tracée dans le journal chaîné (RG-33).
+Accès : administrateurs fonctionnel et technique, auditeur (lecture seule). Les alertes sont proposées par le
+responsable réglementaire et contrôlées par un second validateur (EXF-ALR-01). Chaque écriture est tracée dans le
+journal chaîné (RG-33).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from recallpharma.db import models as m
 from recallpharma.db.alerts import next_alert_id
 from recallpharma.db.audit import record, verify_chain
 from recallpharma.db.parameters import approved_changes
+from recallpharma.domain import alerts as al
 from recallpharma.domain import curation as c
 from recallpharma.domain import parameters as prm
 from recallpharma.domain.parameters import ChangeState
@@ -38,7 +40,8 @@ PHARMACOVIGILANCE = "Évaluateur de pharmacovigilance"
 
 READERS = {FUNCTIONAL, TECHNICAL, AUDITOR, PHARMACOVIGILANCE}
 ACCOUNT_MANAGERS = {FUNCTIONAL, TECHNICAL}
-ALERT_MANAGERS = {FUNCTIONAL, PHARMACOVIGILANCE}
+#: Lecture des alertes, publiées ou non : administration et circuit de validation.
+ALERT_READERS = READERS | {r.value for r in c.CURATOR_ROLES}
 
 DirectoryDep = Annotated[Directory, Depends(get_directory)]
 
@@ -91,8 +94,6 @@ def overview(db: DB, actor: ActorDep) -> Overview:
     permissions = []
     if actor.roles & ACCOUNT_MANAGERS:
         permissions.append("comptes")
-    if actor.roles & ALERT_MANAGERS:
-        permissions.append("alertes")
     if FUNCTIONAL in actor.roles:
         permissions.append("parametres")
     return Overview(
@@ -119,7 +120,7 @@ def overview(db: DB, actor: ActorDep) -> Overview:
         alerts_open=_counts(
             db.execute(
                 select(m.SafetyNotice.level, func.count())
-                .where(m.SafetyNotice.closed_at.is_(None))
+                .where(m.SafetyNotice.closed_at.is_(None), m.SafetyNotice.state == al.AlertState.PUBLISHED.value)
                 .group_by(m.SafetyNotice.level)
             )
         ),
@@ -464,6 +465,11 @@ class AlertIn(BaseModel):
     reason: str | None = Field(None, max_length=500)
 
 
+class AlertControlIn(BaseModel):
+    approve: bool
+    reason: str | None = Field(None, max_length=500)
+
+
 class CloseIn(BaseModel):
     reason: str = Field(min_length=5, max_length=500)
     closed_at: date | None = None
@@ -480,6 +486,10 @@ class AlertRow(BaseModel):
     published_at: date
     closed_at: date | None
     text: str
+    state: str
+    proposed_by: str | None
+    checked_by: str | None
+    check_reason: str | None
 
 
 def _alert_row(a: m.SafetyNotice) -> AlertRow:
@@ -494,12 +504,27 @@ def _alert_row(a: m.SafetyNotice) -> AlertRow:
         published_at=a.published_at,
         closed_at=a.closed_at,
         text=a.text,
+        state=a.state,
+        proposed_by=a.proposed_by,
+        checked_by=a.checked_by,
+        check_reason=a.check_reason,
     )
+
+
+@router.get("/alerts", response_model=list[AlertRow])
+def list_admin_alerts(db: DB, actor: ActorDep, state: str | None = None) -> list[AlertRow]:
+    """Toutes les alertes, y compris celles qui attendent leur contrôle ou ont été rejetées."""
+    _require(actor, ALERT_READERS)
+    stmt = select(m.SafetyNotice).order_by(m.SafetyNotice.published_at.desc(), m.SafetyNotice.id.desc())
+    if state:
+        stmt = stmt.where(m.SafetyNotice.state == state)
+    return [_alert_row(a) for a in db.scalars(stmt)]
 
 
 @router.post("/alerts", response_model=AlertRow, status_code=201)
 def create_alert(db: DB, actor: ActorDep, body: AlertIn) -> AlertRow:
-    _require(actor, ALERT_MANAGERS)
+    """Le responsable réglementaire propose ; l'alerte attend le contrôle d'une seconde personne (CT-ALR-01)."""
+    state = al.check_alert_proposal(actor)
     known = set(db.scalars(select(m.Jurisdiction.code)))
     if not set(body.jurisdictions) <= known:
         raise Problem(422, "validation", "Juridiction inconnue")
@@ -517,13 +542,15 @@ def create_alert(db: DB, actor: ActorDep, body: AlertIn) -> AlertRow:
         unlisted_product=body.unlisted_product or None,
         published_at=body.published_at or today(),
         text=body.text,
+        state=state.value,
+        proposed_by=actor.id,
     )
     db.add(alert)
     db.flush()
     record(
         db,
         actor=actor.id,
-        action="alert.published",
+        action="alert.proposed",
         object_type="alert",
         object_id=alert.id,
         after=_alert_row(alert).model_dump(mode="json"),
@@ -532,12 +559,39 @@ def create_alert(db: DB, actor: ActorDep, body: AlertIn) -> AlertRow:
     return _alert_row(alert)
 
 
+@router.post("/alerts/{alert_id}/control", response_model=AlertRow)
+def control_alert(db: DB, actor: ActorDep, alert_id: str, body: AlertControlIn) -> AlertRow:
+    """Une seconde personne du circuit publie l'alerte, ou la rejette avec motif ; elle paraît au plus tôt le jour du
+    contrôle."""
+    alert = db.get(m.SafetyNotice, alert_id, with_for_update=True)
+    if alert is None:
+        raise Problem(404, "not_found", "Alerte inconnue")
+    state = al.check_alert_control(actor, al.AlertState(alert.state), alert.proposed_by, body.approve, body.reason)
+    c.check_scope(actor, *alert.jurisdictions)
+    alert.state, alert.checked_by, alert.check_reason = state.value, actor.id, body.reason
+    if state is al.AlertState.PUBLISHED:
+        alert.published_at = max(alert.published_at, today())
+    record(
+        db,
+        actor=actor.id,
+        action="alert.published" if state is al.AlertState.PUBLISHED else "alert.rejected",
+        object_type="alert",
+        object_id=alert.id,
+        before={"state": al.AlertState.PENDING.value},
+        after={"state": alert.state, "published_at": alert.published_at.isoformat(), "proposed_by": alert.proposed_by},
+        reason=body.reason,
+    )
+    return _alert_row(alert)
+
+
 @router.post("/alerts/{alert_id}/close", response_model=AlertRow)
 def close_alert(db: DB, actor: ActorDep, alert_id: str, body: CloseIn) -> AlertRow:
-    _require(actor, ALERT_MANAGERS)
+    al.check_alert_closing(actor)
     alert = db.get(m.SafetyNotice, alert_id)
     if alert is None:
         raise Problem(404, "not_found", "Alerte inconnue")
+    if alert.state != al.AlertState.PUBLISHED.value:
+        raise Problem(409, "invalid_state", "Seule une alerte publiée se clôt")
     if alert.closed_at is not None:
         raise Problem(409, "closed", "Alerte déjà close")
     c.check_scope(actor, *alert.jurisdictions)

@@ -8,7 +8,25 @@ import type { AdminAlert } from "@/lib/admin";
 import type { Jurisdiction } from "@/lib/api";
 import { bff, describe } from "@/lib/bff";
 
-type Props = { initial: AdminAlert[]; jurisdictions: Jurisdiction[]; canManage: boolean };
+/** Double contrôle (EXF-ALR-01, CT-ALR-01) : le responsable réglementaire propose et clôt ; une seconde personne du
+ * circuit de validation publie ou rejette. Sans ces droits (administration), la liste est en lecture seule. */
+type Props = {
+  initial: AdminAlert[];
+  jurisdictions: Jurisdiction[];
+  me?: string;
+  canPropose?: boolean;
+  canControl?: boolean;
+};
+type View = "à contrôler" | "ouvertes" | "closes" | "rejetées" | "toutes";
+const PENDING = "en attente de contrôle";
+
+function inView(a: AdminAlert, v: View): boolean {
+  if (v === "toutes") return true;
+  if (v === "à contrôler") return a.state === PENDING;
+  if (v === "rejetées") return a.state === "rejetée";
+  if (a.state !== "publiée") return false;
+  return v === "closes" ? !!a.closed_at : !a.closed_at;
+}
 
 const TYPES = [
   "suspension d'AMM",
@@ -28,16 +46,18 @@ const list = (v: FormDataEntryValue | null) =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-export function AlertsManager({ initial, jurisdictions, canManage }: Props) {
+export function AlertsManager({ initial, jurisdictions, me, canPropose = false, canControl = false }: Props) {
+  const canManage = canPropose || canControl;
   const [alerts, setAlerts] = useState(initial);
   const [creating, setCreating] = useState(false);
   const [closing, setClosing] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
-  const [view, setView] = useState<"ouvertes" | "closes" | "toutes">("ouvertes");
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const [view, setView] = useState<View>(initial.some((a) => a.state === PENDING) && canControl ? "à contrôler" : "ouvertes");
 
-  const shown = alerts.filter((a) => (view === "toutes" ? true : view === "closes" ? a.closed_at : !a.closed_at));
+  const shown = alerts.filter((a) => inView(a, view));
 
   async function publish(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -61,9 +81,29 @@ export function AlertsManager({ initial, jurisdictions, canManage }: Props) {
     try {
       const created = await bff<AdminAlert>("/v1/admin/alerts", { method: "POST", body: JSON.stringify(body) });
       setAlerts((all) => [created, ...all]);
+      setView("à contrôler");
       setCreating(false);
       target.reset();
-      setMessage({ tone: "ok", text: `Alerte ${created.id} publiée.` });
+      setMessage({ tone: "ok", text: `Alerte ${created.id} proposée : elle paraîtra après le contrôle d'une seconde personne.` });
+    } catch (err) {
+      setMessage({ tone: "error", text: describe(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function control(a: AdminAlert, approve: boolean) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const done = await bff<AdminAlert>(`/v1/admin/alerts/${a.id}/control`, {
+        method: "POST",
+        body: JSON.stringify({ approve, reason: approve ? null : reason }),
+      });
+      setAlerts((all) => all.map((x) => (x.id === a.id ? done : x)));
+      setRejecting(null);
+      setReason("");
+      setMessage({ tone: "ok", text: approve ? `Alerte ${a.id} publiée.` : `Alerte ${a.id} rejetée.` });
     } catch (err) {
       setMessage({ tone: "error", text: describe(err) });
     } finally {
@@ -100,21 +140,21 @@ export function AlertsManager({ initial, jurisdictions, canManage }: Props) {
 
       <div className="admin-toolbar">
         <div className="admin-tabs" role="tablist" aria-label="Filtrer les alertes">
-          {(["ouvertes", "closes", "toutes"] as const).map((v) => (
+          {(["à contrôler", "ouvertes", "closes", "rejetées", "toutes"] as const).map((v) => (
             <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}>
               {v[0].toUpperCase() + v.slice(1)}
-              <span>{alerts.filter((a) => (v === "toutes" ? true : v === "closes" ? a.closed_at : !a.closed_at)).length}</span>
+              <span>{alerts.filter((a) => inView(a, v)).length}</span>
             </button>
           ))}
         </div>
-        {canManage && (
+        {canPropose && (
           <button type="button" id="nouvelle" className="admin-btn primary" onClick={() => setCreating((c) => !c)}>
-            <PlusIcon size={16} /> Publier une alerte
+            <PlusIcon size={16} /> Proposer une alerte
           </button>
         )}
       </div>
 
-      {creating && canManage && (
+      {creating && canPropose && (
         <form className="admin-card admin-form" onSubmit={publish}>
           <h2>Nouvelle alerte</h2>
           <div className="admin-form-row">
@@ -169,7 +209,7 @@ export function AlertsManager({ initial, jurisdictions, canManage }: Props) {
               Annuler
             </button>
             <button type="submit" className="admin-btn primary" disabled={busy}>
-              Publier
+              Proposer
             </button>
           </div>
         </form>
@@ -210,13 +250,57 @@ export function AlertsManager({ initial, jurisdictions, canManage }: Props) {
                 <td className="small">{a.jurisdictions.join(", ")}</td>
                 <td className="small">{a.published_at}</td>
                 <td>
-                  <span className={`admin-state ${a.closed_at ? "off" : a.level === "rouge" ? "danger" : "pending"}`}>
-                    {a.closed_at ? `Close le ${a.closed_at}` : "Ouverte"}
+                  <span
+                    className={`admin-state ${a.state !== "publiée" || a.closed_at ? "off" : a.level === "rouge" ? "danger" : "pending"}`}
+                  >
+                    {a.state === PENDING
+                      ? "À contrôler"
+                      : a.state === "rejetée"
+                        ? "Rejetée"
+                        : a.closed_at
+                          ? `Close le ${a.closed_at}`
+                          : "Ouverte"}
                   </span>
+                  <div className="small muted">
+                    proposée par {a.proposed_by ?? "le circuit"}
+                    {a.checked_by && ` · contrôlée par ${a.checked_by}`}
+                    {a.check_reason && ` · ${a.check_reason}`}
+                  </div>
                 </td>
                 {canManage && (
                   <td className="right">
-                    {!a.closed_at &&
+                    {a.state === PENDING &&
+                      canControl &&
+                      (a.proposed_by === me ? (
+                        <span className="small muted">Contrôle par une seconde personne</span>
+                      ) : rejecting === a.id ? (
+                        <div className="admin-close-form">
+                          <input
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                            placeholder="Motif du rejet"
+                            aria-label={`Motif du rejet de ${a.id}`}
+                          />
+                          <button type="button" className="admin-btn" disabled={busy || reason.trim().length < 5} onClick={() => control(a, false)}>
+                            Rejeter
+                          </button>
+                          <button type="button" className="admin-icon-btn" onClick={() => setRejecting(null)} aria-label="Annuler">
+                            <CloseIcon size={14} />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
+                          <button type="button" className="admin-btn primary" disabled={busy} onClick={() => control(a, true)}>
+                            Publier
+                          </button>
+                          <button type="button" className="admin-btn" onClick={() => setRejecting(a.id)}>
+                            Rejeter…
+                          </button>
+                        </div>
+                      ))}
+                    {a.state === "publiée" &&
+                      canPropose &&
+                      !a.closed_at &&
                       (closing === a.id ? (
                         <div className="admin-close-form">
                           <input

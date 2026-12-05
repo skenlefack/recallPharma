@@ -67,6 +67,19 @@ export default async function SheetPage({ params, searchParams }: Props) {
         <div className="stack">
           <AssessmentLine assessment={assessment} />
           <Banners banners={assessment.banners} />
+          {/* Alertes ouvertes (rappel de lot, falsification, sécurité) : en bandeau ; suspension et retrait ont déjà le leur. */}
+          {sheet.alerts
+            .filter((a) => !a.closed_at && a.type !== "suspension d'AMM" && a.type !== "retrait d'AMM")
+            .map((a) => (
+              <div key={a.id} className={`banner tone-${a.level}`} role={a.level === "rouge" ? "alert" : undefined}>
+                <span className="icon">{a.level === "rouge" ? "⛔" : "⚠"}</span>
+                <div>
+                  <strong>{a.type[0].toUpperCase() + a.type.slice(1)}</strong>
+                  {a.batch_numbers.length > 0 && <> : lots {a.batch_numbers.join(", ")}</>} —{" "}
+                  <a href="#alertes">voir l&apos;alerte du {a.published_at}</a>
+                </div>
+              </div>
+            ))}
         </div>
         <dl className="facts">
           <div>

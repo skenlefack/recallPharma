@@ -43,6 +43,9 @@ export default async function ValidationPage() {
         <Link className="button secondary" href="/validation/import">
           Importer une liste
         </Link>
+        <Link className="button secondary" href="/validation/alertes">
+          Alertes
+        </Link>
       </div>
       {tasks.length > 0 && (
         <section id="verifications">

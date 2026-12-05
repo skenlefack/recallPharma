@@ -425,6 +425,44 @@ test("litige entre sources : B oppose une autre source, l'arbitre retient la plu
   await expect(page.locator("li", { hasText: "discordance entre sources" })).toBeVisible();
 });
 
+test("alerte de rappel de lot : proposée par le responsable réglementaire, publiée après contrôle d'un second validateur (CT-ALR-01)", async ({ page }) => {
+  test.setTimeout(120_000);
+  const lot = `L27-E${Date.now().toString().slice(-5)}`;
+
+  // Le responsable réglementaire propose l'alerte : elle attend son contrôle et ne paraît pas encore
+  await login(page, "cpt-07");
+  await page.goto("/validation/alertes");
+  await page.getByRole("button", { name: "Proposer une alerte" }).click();
+  await page.getByLabel("Type").selectOption("rappel de lot");
+  await page.getByLabel("Niveau").selectOption("rouge");
+  await page.locator("label.admin-role-check", { hasText: "Pays A" }).click(); // case stylée en pastille
+  await expect(page.getByLabel("Pays A")).toBeChecked();
+  await page.getByLabel("AMM concernées (identifiants, séparés par des virgules)").fill("amm-017");
+  await page.getByLabel("Numéros de lot").fill(lot);
+  await page.getByLabel("Texte publié").fill(`Rappel du lot ${lot} : ne plus délivrer ni utiliser (alerte fictive de test).`);
+  await page.getByRole("button", { name: "Proposer", exact: true }).click();
+  await expect(page.getByText(/proposée : elle paraîtra après le contrôle d'une seconde personne/)).toBeVisible();
+  const row = page.locator("tbody tr", { hasText: lot });
+  await expect(row).toContainText("À contrôler");
+  await expect(row).toContainText("Contrôle par une seconde personne"); // l'auteur ne se contrôle pas
+  await page.goto("/alertes");
+  await expect(page.getByText(lot)).toHaveCount(0);
+
+  // Un validateur seul ne propose rien, mais contrôle et publie
+  await login(page, "cpt-06");
+  await page.goto("/validation/alertes");
+  await expect(page.getByRole("button", { name: "Proposer une alerte" })).toHaveCount(0);
+  const pending = page.locator("tbody tr", { hasText: lot });
+  await pending.getByRole("button", { name: "Publier" }).click();
+  await expect(page.getByText(/Alerte alr-\d+ publiée/)).toBeVisible();
+
+  // L'alerte paraît sur la page des alertes et en bandeau sur la fiche
+  await page.goto("/alertes");
+  await expect(page.getByText(lot).first()).toBeVisible();
+  await page.goto("/amm/amm-017");
+  await expect(page.getByRole("alert").filter({ hasText: lot })).toContainText("Rappel de lot");
+});
+
 test("tâches de vérification : une AMM échue sans renouvellement attend une vérification (CT-REF-08)", async ({ page }) => {
   await login(page, "cpt-06");
   await page.goto("/validation");

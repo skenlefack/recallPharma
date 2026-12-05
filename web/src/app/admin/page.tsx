@@ -77,11 +77,6 @@ export default async function AdminDashboard() {
               <PlusIcon size={16} /> Nouveau compte
             </Link>
           )}
-          {o.permissions.includes("alertes") && (
-            <Link href="/admin/alertes#nouvelle" className="admin-btn primary">
-              <BellIcon size={16} /> Publier une alerte
-            </Link>
-          )}
         </div>
       </header>
 

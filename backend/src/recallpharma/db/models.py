@@ -324,7 +324,12 @@ class SafetyNotice(Base):
     """Alertes : suspensions, retraits, rappels de lots, produits falsifiés, informations de sécurité (M06)."""
 
     __tablename__ = "safety_notice"
-    __table_args__ = (CheckConstraint("level IN ('rouge','orange','gris')", name="level"), REG)
+    __table_args__ = (
+        CheckConstraint("level IN ('rouge','orange','gris')", name="level"),
+        CheckConstraint("state IN ('en attente de contrôle','publiée','rejetée')", name="state"),
+        CheckConstraint("checked_by IS NULL OR checked_by <> proposed_by", name="second_person"),
+        REG,
+    )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     type: Mapped[str] = mapped_column(Text)
@@ -336,6 +341,11 @@ class SafetyNotice(Base):
     published_at: Mapped[date] = mapped_column(Date)
     closed_at: Mapped[date | None] = mapped_column(Date)
     text: Mapped[str] = mapped_column(Text)
+    # Double contrôle (EXF-ALR-01) : seule une alerte publiée paraît sur les fiches et la page des alertes.
+    state: Mapped[str] = mapped_column(Text, server_default="publiée")
+    proposed_by: Mapped[str | None] = mapped_column(ForeignKey("core.account.id"))
+    checked_by: Mapped[str | None] = mapped_column(ForeignKey("core.account.id"))
+    check_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class Account(Base):

@@ -20,6 +20,7 @@ from recallpharma.db.documents import cited_by_published
 from recallpharma.db.history import snapshot, spc_in_force, versions
 from recallpharma.db.parameters import effective_at
 from recallpharma.db.session import get_session
+from recallpharma.domain.alerts import AlertState
 from recallpharma.domain.batch import BatchRecall, check_batch
 from recallpharma.domain.categories import BY_CODE, CATEGORIES, Category
 from recallpharma.domain.curation import CRITICAL_FIELDS
@@ -32,6 +33,8 @@ from recallpharma.domain.parameters import Effective
 from recallpharma.domain.prohibitions import categories_for, check_use, restrictions_from
 from recallpharma.domain.search_filters import FAMILY_BY_CODE, STATUSES, families_present, family_of
 from recallpharma.domain.withdrawal import Outcome, compute_withdrawal_end
+
+PUBLISHED_ALERT = AlertState.PUBLISHED.value
 
 router = APIRouter(prefix="/v1", tags=["registre"])
 DB = Annotated[Session, Depends(get_session)]
@@ -309,7 +312,11 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
     spc = spc_in_force(row, day, known_at)
     alerts = db.scalars(
         select(m.SafetyNotice)
-        .where(m.SafetyNotice.authorisation_ids.contains([row.id]), m.SafetyNotice.published_at <= day)
+        .where(
+            m.SafetyNotice.authorisation_ids.contains([row.id]),
+            m.SafetyNotice.published_at <= day,
+            m.SafetyNotice.state == PUBLISHED_ALERT,
+        )
         .order_by(m.SafetyNotice.published_at.desc())
     )
     return s.ProductSheet(
@@ -551,7 +558,7 @@ def use_check(db: DB, authorisation_id: str, body: s.UseCheckRequest) -> s.UseCh
 @router.get("/alerts", response_model=list[s.AlertOut])
 def list_alerts(db: DB, jurisdiction: str | None = None, as_of: AsOf = None) -> list[s.AlertOut]:
     day = resolve_as_of(as_of)
-    stmt = select(m.SafetyNotice).where(m.SafetyNotice.published_at <= day)
+    stmt = select(m.SafetyNotice).where(m.SafetyNotice.published_at <= day, m.SafetyNotice.state == PUBLISHED_ALERT)
     if jurisdiction:
         stmt = stmt.where(m.SafetyNotice.jurisdictions.contains([jurisdiction]))
     return [_alert_out(a) for a in db.scalars(stmt.order_by(m.SafetyNotice.published_at.desc()))]
@@ -565,6 +572,7 @@ def batch_check(db: DB, body: s.BatchCheckRequest, as_of: AsOf = None) -> s.Batc
         select(m.SafetyNotice).where(
             m.SafetyNotice.authorisation_ids.contains([authorisation_id]),
             func.cardinality(m.SafetyNotice.batch_numbers) > 0,
+            m.SafetyNotice.state == PUBLISHED_ALERT,
         )
     )
     recalls = [

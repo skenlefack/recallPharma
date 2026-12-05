@@ -753,10 +753,38 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List Admin Alerts
+         * @description Toutes les alertes, y compris celles qui attendent leur contrôle ou ont été rejetées.
+         */
+        get: operations["list_admin_alerts_v1_admin_alerts_get"];
+        put?: never;
+        /**
+         * Create Alert
+         * @description Le responsable réglementaire propose ; l'alerte attend le contrôle d'une seconde personne (CT-ALR-01).
+         */
+        post: operations["create_alert_v1_admin_alerts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/alerts/{alert_id}/control": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         get?: never;
         put?: never;
-        /** Create Alert */
-        post: operations["create_alert_v1_admin_alerts_post"];
+        /**
+         * Control Alert
+         * @description Une seconde personne du circuit publie l'alerte, ou la rejette avec motif ; elle paraît au plus tôt le jour du
+         *     contrôle.
+         */
+        post: operations["control_alert_v1_admin_alerts__alert_id__control_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1359,6 +1387,13 @@ export interface components {
             /** Active */
             active: boolean;
         };
+        /** AlertControlIn */
+        AlertControlIn: {
+            /** Approve */
+            approve: boolean;
+            /** Reason */
+            reason?: string | null;
+        };
         /** AlertIn */
         AlertIn: {
             /**
@@ -1443,6 +1478,14 @@ export interface components {
             closed_at: string | null;
             /** Text */
             text: string;
+            /** State */
+            state: string;
+            /** Proposed By */
+            proposed_by: string | null;
+            /** Checked By */
+            checked_by: string | null;
+            /** Check Reason */
+            check_reason: string | null;
         };
         /**
          * ArbitrationDecision
@@ -4698,6 +4741,40 @@ export interface operations {
             };
         };
     };
+    list_admin_alerts_v1_admin_alerts_get: {
+        parameters: {
+            query?: {
+                state?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRow"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_alert_v1_admin_alerts_post: {
         parameters: {
             query?: never;
@@ -4716,6 +4793,44 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    control_alert_v1_admin_alerts__alert_id__control_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertControlIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

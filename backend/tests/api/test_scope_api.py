@@ -13,7 +13,7 @@ from tests.api.test_curation_api import new_payload, provenance, upload
 
 pytestmark = pytest.mark.db
 
-A, FUNCTIONAL, AUDITOR, PV = "cpt-06", "cpt-09", "cpt-11", "cpt-08"
+A, FUNCTIONAL, AUDITOR, LEAD = "cpt-06", "cpt-09", "cpt-11", "cpt-15"
 
 
 def as_user(user: str) -> dict[str, str]:
@@ -92,7 +92,7 @@ def test_scoped_validator_cannot_write_outside_ct_adm_01(client: TestClient, sco
 
     # Alerte sur le Pays B par un évaluateur limité au Pays A : refusée aussi.
     client.put(
-        f"/v1/admin/accounts/{PV}/jurisdictions",
+        f"/v1/admin/accounts/{LEAD}/jurisdictions",
         headers=as_user(FUNCTIONAL),
         json={"jurisdictions": ["PA"], "reason": "test du journal"},
     )
@@ -102,9 +102,9 @@ def test_scoped_validator_cannot_write_outside_ct_adm_01(client: TestClient, sco
         "jurisdictions": ["PA", "PB"],
         "text": "Alerte fictive.",
     }
-    assert client.post("/v1/admin/alerts", headers=as_user(PV), json=alert).status_code == 403
+    assert client.post("/v1/admin/alerts", headers=as_user(LEAD), json=alert).status_code == 403
     client.put(
-        f"/v1/admin/accounts/{PV}/jurisdictions",
+        f"/v1/admin/accounts/{LEAD}/jurisdictions",
         headers=as_user(FUNCTIONAL),
         json={"jurisdictions": [], "reason": "test du journal"},
     )
@@ -114,7 +114,7 @@ def test_scoped_validator_cannot_write_outside_ct_adm_01(client: TestClient, sco
     assert len(logged) == 5
     assert {e["object_id"] for e in logged} == {"PB"}
     assert logged[0]["after"]["requete"] == f"POST /v1/curation/proposals/{pid}/first-validation"
-    assert len(refusals(client, PV)) == 1
+    assert len(refusals(client, LEAD)) == 1
     chain = client.get("/v1/admin/overview", headers=as_user(FUNCTIONAL)).json()["audit_chain_intact"]
     assert chain is True
 

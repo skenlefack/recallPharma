@@ -18,7 +18,7 @@ from recallpharma.db.session import session_factory
 
 pytestmark = pytest.mark.db
 
-FUNCTIONAL, SECOND, PV, AUDITOR = "cpt-09", "cpt-14", "cpt-08", "cpt-11"
+FUNCTIONAL, SECOND, LEAD, VALIDATOR, AUDITOR = "cpt-09", "cpt-14", "cpt-07", "cpt-06", "cpt-11"
 
 
 def as_user(user: str) -> dict[str, str]:
@@ -67,14 +67,14 @@ def test_ten_writes_are_journaled_and_tampering_is_detected(client: TestClient, 
     alert = admin(
         "POST",
         "/alerts",
-        PV,
+        LEAD,
         type="information de sécurité",
         level="gris",
         jurisdictions=["PA"],
         text="Information de sécurité fictive pour la recette du journal.",
         reason="Note de l'autorité du Pays A (recette)",
     )["id"]
-    admin("POST", f"/alerts/{alert}/close", PV, reason="Information levée par l'autorité")
+    admin("POST", f"/alerts/{alert}/control", VALIDATOR, approve=True, reason="Note de l'autorité relue")
     change = admin(
         "POST",
         "/parameters/changes",
@@ -95,15 +95,15 @@ def test_ten_writes_are_journaled_and_tampering_is_detected(client: TestClient, 
         "account.scope_changed",
         "account.deactivated",
         "account.activated",
+        "alert.proposed",
         "alert.published",
-        "alert.closed",
         "parameter.proposed",
         "parameter.rejected",
         "account.roles_changed",
     ]
     for e in events:
-        assert e["actor"] in (FUNCTIONAL, SECOND, PV) and e["reason"] and e["after"]
-        created = e["action"] in ("account.created", "alert.published", "parameter.proposed")
+        assert e["actor"] in (FUNCTIONAL, SECOND, LEAD, VALIDATOR) and e["reason"] and e["after"]
+        created = e["action"] in ("account.created", "alert.proposed", "parameter.proposed")
         assert (e["before"] is None) == created  # une création n'a pas de valeur avant
     deactivated = next(e for e in events if e["action"] == "account.deactivated")
     assert (deactivated["before"], deactivated["after"]) == ({"active": True}, {"active": False})
@@ -112,8 +112,8 @@ def test_ten_writes_are_journaled_and_tampering_is_detected(client: TestClient, 
     # Recherche par objet, auteur et période ; export CSV avec les empreintes.
     mine = client.get("/v1/admin/audit", headers=as_user(AUDITOR), params={"object_id": account}).json()["events"]
     assert len(mine) == 6
-    by_pv = client.get("/v1/admin/audit", headers=as_user(AUDITOR), params={"who": PV, "since": "2020-01-01"})
-    assert [e["action"] for e in by_pv.json()["events"][:2]] == ["alert.closed", "alert.published"]
+    by_lead = client.get("/v1/admin/audit", headers=as_user(AUDITOR), params={"who": LEAD, "since": "2020-01-01"})
+    assert [e["action"] for e in by_lead.json()["events"][:1]] == ["alert.proposed"]
     future = client.get("/v1/admin/audit", headers=as_user(AUDITOR), params={"since": "2099-01-01"})
     assert future.json()["events"] == []
     past = client.get("/v1/admin/audit", headers=as_user(AUDITOR), params={"until": "2020-01-01"})
