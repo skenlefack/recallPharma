@@ -75,6 +75,8 @@ for i in $(seq 1 60); do
   sleep 10
 done
 "${SSH[@]}" "cd '$REMOTE_DIR' && docker compose ps --format '{{.Name}} {{.Status}}'"
+# Anciennes versions retirées : le disque du serveur est partagé.
+"${SSH[@]}" "docker images --format '{{.Repository}}:{{.Tag}}' 'recallpharma/*' | grep -v ':$TAG\$' | xargs -r docker rmi >/dev/null || true"
 
 echo "==> 6/6 Site dans le nginx de RecallVet"
 "${SSH[@]}" "DOMAIN='$DOMAIN' EMAIL='$EMAIL' REMOTE_DIR='$REMOTE_DIR' SITES='$SITES' IP='${SERVER#*@}' bash -s" <<'REMOTE'
