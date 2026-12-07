@@ -23,7 +23,17 @@ import { CountUp } from "@/components/CountUp";
 import { FilterPopover } from "@/components/FilterPopover";
 import { AssessmentLine, NoticeBox, statusTone } from "@/components/regulatory";
 import { Wave } from "@/components/Wave";
-import { type Alert, ApiError, type Category, type Jurisdiction, type Schemas, type SearchResult, api, query } from "@/lib/api";
+import {
+  type Alert,
+  ApiError,
+  type Category,
+  type Jurisdiction,
+  type Schemas,
+  type SearchResult,
+  type Substance,
+  api,
+  query,
+} from "@/lib/api";
 import { IMAGES } from "@/lib/images";
 
 type Props = {
@@ -112,6 +122,9 @@ export default async function SearchPage({ searchParams }: Props) {
       error = e instanceof ApiError ? e.message : "Recherche indisponible";
     }
   }
+  // Substances désignées par le texte, y compris par un synonyme (CT-REF-01) : lien vers leur fiche.
+  const substances =
+    q.trim().length >= 2 ? await api<Substance[]>(`/v1/substances${query({ q: q.trim() })}`).catch(() => [] as Substance[]) : [];
   const openAlerts = alerts.filter((a) => !a.closed_at);
   const counters = [
     { icon: GlobeIcon, value: jurisdictions.length, label: "juridictions couvertes" },
@@ -273,6 +286,18 @@ export default async function SearchPage({ searchParams }: Props) {
               · situation au {result.as_of}
             </span>
           </div>
+          {substances.length > 0 && (
+            <p className="small substance-hits">
+              Substance{substances.length > 1 ? "s" : ""} :{" "}
+              {substances.map((x, i) => (
+                <span key={x.id}>
+                  {i > 0 && " · "}
+                  <Link href={`/substances/${x.id}`}>{x.inn_name}</Link>
+                  {x.atcvet_code && <span className="mono muted"> {x.atcvet_code}</span>}
+                </span>
+              ))}
+            </p>
+          )}
           {result.notice && <NoticeBox>{result.notice}</NoticeBox>}
           {result.hits.length === 0 && !result.notice && (
             <NoticeBox>Aucune AMM publiée ne correspond. L&apos;absence de résultat ne signifie pas une interdiction.</NoticeBox>

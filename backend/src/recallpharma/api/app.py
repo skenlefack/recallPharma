@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 
 from recallpharma import observability
-from recallpharma.api import admin, copilot, copilot_tools, curation, mfa, problems, registry, spc
+from recallpharma.api import admin, copilot, copilot_tools, curation, mfa, problems, reference, registry, spc
 from recallpharma.db.session import session_factory
 
 
@@ -18,6 +18,7 @@ def create_app() -> FastAPI:
     observability.install(app)
     observability.register_collector(lambda: session_factory()())
     app.include_router(registry.router)
+    app.include_router(reference.router)
     app.include_router(spc.router)
     app.include_router(curation.router)
     app.include_router(curation.me_router)

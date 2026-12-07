@@ -78,11 +78,28 @@ class Substance(Base):
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     inn_name: Mapped[str] = mapped_column(Text, unique=True)
-    atcvet_code: Mapped[str | None] = mapped_column(Text)
+    synonyms: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    cas_number: Mapped[str | None] = mapped_column(Text, unique=True)
+    atcvet_code: Mapped[str | None] = mapped_column(ForeignKey("reg.atcvet_term.code"))
     is_antimicrobial: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    antimicrobial_class: Mapped[str | None] = mapped_column(Text)
     who_category: Mapped[str | None] = mapped_column(Text)
+    who_list_version: Mapped[str | None] = mapped_column(Text)  # D3 M8 : version de la liste avec le classement
     woah_category: Mapped[str | None] = mapped_column(Text)
+    woah_list_version: Mapped[str | None] = mapped_column(Text)
     codex_rmr: Mapped[bool] = mapped_column(Boolean, server_default="false")
+
+
+class AtcvetTerm(Base):
+    """Index ATCvet chargé (D5 : terminologies) : un code absent est refusé à la saisie (CT-REF-01)."""
+
+    __tablename__ = "atcvet_term"
+    __table_args__ = (REG,)
+
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    label: Mapped[str] = mapped_column(Text)
+    edition: Mapped[str] = mapped_column(Text)
+    obsolete: Mapped[bool] = mapped_column(Boolean, server_default="false")  # un terme retiré n'est jamais supprimé
 
 
 class Product(Base):
@@ -100,6 +117,9 @@ class Product(Base):
     target_species: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
 
     components: Mapped[list[ProductComponent]] = relationship(back_populates="product", lazy="selectin")
+    presentations: Mapped[list[Presentation]] = relationship(
+        back_populates="product", lazy="selectin", order_by="Presentation.id"
+    )
 
 
 class ProductComponent(Base):
@@ -123,6 +143,27 @@ class ProductComponent(Base):
 
     product: Mapped[Product] = relationship(back_populates="components")
     substance: Mapped[Substance] = relationship(lazy="joined")
+
+
+class Presentation(Base):
+    """Conditionnement d'un produit (EXF-REF-03) ; la quantité de substance active est calculée (RG-31)."""
+
+    __tablename__ = "presentation"
+    __table_args__ = (
+        CheckConstraint("pack_size_value > 0", name="positive"),
+        UniqueConstraint("product_id", "container", "pack_size_value", "pack_size_unit", name="uq_presentation"),
+        REG,
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    product_id: Mapped[str] = mapped_column(ForeignKey("reg.product.id"))
+    container: Mapped[str] = mapped_column(Text)  # flacon, sachet, boîte de 10 comprimés…
+    pack_size_value: Mapped[Decimal] = mapped_column(Numeric(20, 8))
+    pack_size_unit: Mapped[str] = mapped_column(Text)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    recorded_by: Mapped[str | None] = mapped_column(Text)
+
+    product: Mapped[Product] = relationship(back_populates="presentations")
 
 
 class SourceDocument(Base):

@@ -21,23 +21,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/substances": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Substances */
-        get: operations["list_substances_v1_substances_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/categories": {
         parameters: {
             query?: never;
@@ -204,6 +187,129 @@ export interface paths {
          * @description RG-22 : « lot visé par un rappel publié » ou « aucun rappel publié connu », jamais « authentique ».
          */
         post: operations["batch_check_v1_batch_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/substances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Substances
+         * @description Substances du référentiel ; `q` trouve une substance par l'un de ses synonymes (CT-REF-01).
+         */
+        get: operations["list_substances_v1_substances_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/substances/{substance_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Substance Sheet
+         * @description Fiche de la substance : code ATCvet et ses groupes, catégories de l'OMSA et de l'OMS avec la version des listes
+         *     (CT-AMR-01).
+         */
+        get: operations["substance_sheet_v1_substances__substance_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/curation/substances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Substance
+         * @description CU-01 : substance avec synonymes et codes, classement antimicrobien et version des listes.
+         */
+        post: operations["create_substance_v1_curation_substances_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/curation/substances/{substance_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Substance
+         * @description Modification motivée (RG-33). La dénomination d'une substance déjà présente dans un produit ne change pas :
+         *     les listes de substances interdites la citent (RG-19) ; un autre nom s'ajoute en synonyme.
+         */
+        put: operations["update_substance_v1_curation_substances__substance_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/curation/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Products
+         * @description Produits et présentations, pour le back-office du référentiel.
+         */
+        get: operations["list_products_v1_curation_products_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/curation/products/{product_id}/presentations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Presentation
+         * @description EXF-REF-03 : conditionnement, contenance et unité ; la quantité de substance active est calculée (RG-31). Une
+         *     contenance qu'aucune teneur ne permet d'exprimer (des comprimés pour une solution) est refusée.
+         */
+        post: operations["add_presentation_v1_curation_products__product_id__presentations_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1387,6 +1493,20 @@ export interface components {
             /** Active */
             active: boolean;
         };
+        /**
+         * ActiveQuantityOut
+         * @description RG-31 : teneur × contenance, telle que déclarée sur l'étiquette ; `notice` explique un calcul impossible.
+         */
+        ActiveQuantityOut: {
+            /** Substance */
+            substance: string;
+            /** As Labelled */
+            as_labelled: string | null;
+            /** Unit */
+            unit: string | null;
+            /** Notice */
+            notice: string | null;
+        };
         /** AlertControlIn */
         AlertControlIn: {
             /** Approve */
@@ -1514,6 +1634,13 @@ export interface components {
             evidence: components["schemas"]["EvidenceOut"];
             /** Banners */
             banners: components["schemas"]["BannerOut"][];
+        };
+        /** AtcvetLevelOut */
+        AtcvetLevelOut: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
         };
         /** AuditPage */
         AuditPage: {
@@ -1740,6 +1867,10 @@ export interface components {
         ComponentOut: {
             /** Substance */
             substance: string;
+            /** Substance Id */
+            substance_id?: string | null;
+            /** Atcvet Code */
+            atcvet_code?: string | null;
             /** Strength As Stated */
             strength_as_stated: string;
             /** Strength Value */
@@ -2462,6 +2593,30 @@ export interface components {
             product: components["schemas"]["ProductIn"];
             spc?: components["schemas"]["SpcIn"] | null;
         };
+        /** PresentationIn */
+        PresentationIn: {
+            /** Container */
+            container: string;
+            /** Pack Size Value */
+            pack_size_value: number | string;
+            /** Pack Size Unit */
+            pack_size_unit: string;
+            /** Reason */
+            reason?: string | null;
+        };
+        /** PresentationOut */
+        PresentationOut: {
+            /** Id */
+            id: number;
+            /** Container */
+            container: string;
+            /** Pack Size Value */
+            pack_size_value: string;
+            /** Pack Size Unit */
+            pack_size_unit: string;
+            /** Quantities */
+            quantities: components["schemas"]["ActiveQuantityOut"][];
+        };
         /** ProductComparisonOut */
         ProductComparisonOut: {
             /** Product Id */
@@ -2508,6 +2663,20 @@ export interface components {
             components: components["schemas"]["ComponentIn"][];
         };
         /**
+         * ProductRow
+         * @description Produit et ses présentations, pour le back-office du référentiel.
+         */
+        ProductRow: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Designation */
+            designation: string;
+            /** Presentations */
+            presentations: components["schemas"]["PresentationOut"][];
+        };
+        /**
          * ProductSheet
          * @description Fiche en cinq vues : identité, réglementation, RCP, preuves, alertes (M04).
          */
@@ -2529,6 +2698,11 @@ export interface components {
             };
             /** Components */
             components: components["schemas"]["ComponentOut"][];
+            /**
+             * Presentations
+             * @default []
+             */
+            presentations: components["schemas"]["PresentationOut"][];
             jurisdiction: components["schemas"]["JurisdictionOut"];
             /**
              * Valid In
@@ -2960,18 +3134,143 @@ export interface components {
             /** Score */
             score: number;
         };
+        /** SubstanceIn */
+        SubstanceIn: {
+            /** Inn Name */
+            inn_name: string;
+            /**
+             * Synonyms
+             * @default []
+             */
+            synonyms: string[];
+            /** Cas Number */
+            cas_number?: string | null;
+            /** Atcvet Code */
+            atcvet_code?: string | null;
+            /**
+             * Is Antimicrobial
+             * @default false
+             */
+            is_antimicrobial: boolean;
+            /** Antimicrobial Class */
+            antimicrobial_class?: string | null;
+            /** Who Category */
+            who_category?: string | null;
+            /** Who List Version */
+            who_list_version?: string | null;
+            /** Woah Category */
+            woah_category?: string | null;
+            /** Woah List Version */
+            woah_list_version?: string | null;
+        };
         /** SubstanceOut */
         SubstanceOut: {
             /** Id */
             id: string;
             /** Inn Name */
             inn_name: string;
+            /**
+             * Synonyms
+             * @default []
+             */
+            synonyms: string[];
+            /** Cas Number */
+            cas_number?: string | null;
             /** Atcvet Code */
             atcvet_code: string | null;
+            /**
+             * Is Antimicrobial
+             * @default false
+             */
+            is_antimicrobial: boolean;
+            /** Antimicrobial Class */
+            antimicrobial_class?: string | null;
             /** Who Category */
             who_category: string | null;
+            /** Who List Version */
+            who_list_version?: string | null;
             /** Woah Category */
             woah_category: string | null;
+            /** Woah List Version */
+            woah_list_version?: string | null;
+        };
+        /**
+         * SubstanceSheet
+         * @description Fiche d'une substance (EXF-REF-01, EXF-AMR-01, CT-AMR-01) : codes, synonymes, classement antimicrobien avec la
+         *     version de chaque liste, et AMM publiées qui la contiennent.
+         */
+        SubstanceSheet: {
+            /** Id */
+            id: string;
+            /** Inn Name */
+            inn_name: string;
+            /**
+             * Synonyms
+             * @default []
+             */
+            synonyms: string[];
+            /** Cas Number */
+            cas_number?: string | null;
+            /** Atcvet Code */
+            atcvet_code: string | null;
+            /**
+             * Is Antimicrobial
+             * @default false
+             */
+            is_antimicrobial: boolean;
+            /** Antimicrobial Class */
+            antimicrobial_class?: string | null;
+            /** Who Category */
+            who_category: string | null;
+            /** Who List Version */
+            who_list_version?: string | null;
+            /** Woah Category */
+            woah_category: string | null;
+            /** Woah List Version */
+            woah_list_version?: string | null;
+            /** Atcvet Label */
+            atcvet_label: string | null;
+            /** Atcvet Edition */
+            atcvet_edition: string | null;
+            /** Atcvet Levels */
+            atcvet_levels: components["schemas"]["AtcvetLevelOut"][];
+            /** Woah Label */
+            woah_label: string | null;
+            /** Banners */
+            banners: components["schemas"]["BannerOut"][];
+            /** Authorisations */
+            authorisations: number;
+        };
+        /** SubstanceUpdate */
+        SubstanceUpdate: {
+            /** Inn Name */
+            inn_name: string;
+            /**
+             * Synonyms
+             * @default []
+             */
+            synonyms: string[];
+            /** Cas Number */
+            cas_number?: string | null;
+            /** Atcvet Code */
+            atcvet_code?: string | null;
+            /**
+             * Is Antimicrobial
+             * @default false
+             */
+            is_antimicrobial: boolean;
+            /** Antimicrobial Class */
+            antimicrobial_class?: string | null;
+            /** Who Category */
+            who_category?: string | null;
+            /** Who List Version */
+            who_list_version?: string | null;
+            /** Woah Category */
+            woah_category?: string | null;
+            /** Woah List Version */
+            woah_list_version?: string | null;
+            /** Reason */
+            reason: string;
         };
         /** ToolCallOut */
         ToolCallOut: {
@@ -3230,26 +3529,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JurisdictionOut"][];
-                };
-            };
-        };
-    };
-    list_substances_v1_substances_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SubstanceOut"][];
                 };
             };
         };
@@ -3531,6 +3810,213 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BatchCheckResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_substances_v1_substances_get: {
+        parameters: {
+            query?: {
+                /** @description Dénomination, synonyme, n° CAS ou code ATCvet */
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubstanceOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    substance_sheet_v1_substances__substance_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                substance_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubstanceSheet"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_substance_v1_curation_substances_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubstanceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubstanceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_substance_v1_curation_substances__substance_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path: {
+                substance_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubstanceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubstanceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_products_v1_curation_products_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductRow"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_presentation_v1_curation_products__product_id__presentations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-recallpharma-user"?: string | null;
+            };
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresentationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresentationOut"];
                 };
             };
             /** @description Validation Error */

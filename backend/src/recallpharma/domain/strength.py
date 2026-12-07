@@ -75,6 +75,26 @@ class ActiveQuantity:
     factor_reference: str | None
 
 
+#: Contenance exprimée dans un multiple de l'unité de la teneur : 1 L = 1 000 mL, 1 kg = 1 000 g.
+_CONTENT_FACTORS = {("l", "ml"): Decimal(1000), ("kg", "g"): Decimal(1000), ("g", "kg"): Decimal("0.001")}
+
+
+def _unit_key(unit: str) -> str:
+    """« comprimés » et « comprimé », « mL » et « ml » : même unité de contenance."""
+    key = unit.strip().lower()
+    return key[:-1] if len(key) > 3 and key.endswith("s") else key
+
+
+def content_in(content: Decimal, content_unit: str, basis_unit: str) -> Decimal:
+    """Contenance ramenée à l'unité de la teneur (« par mL » : un flacon de 1 L compte 1 000 mL)."""
+    given, expected = _unit_key(content_unit), _unit_key(basis_unit)
+    if given == expected:
+        return content
+    if (given, expected) in _CONTENT_FACTORS:
+        return content * _CONTENT_FACTORS[(given, expected)]
+    raise ValueError(f"contenance en {content_unit}, teneur exprimée par {basis_unit}")
+
+
 def active_quantity(
     strength: Strength,
     content: Decimal,
@@ -87,9 +107,7 @@ def active_quantity(
         raise ValueError("teneur ambiguë : quantité de substance active non calculable (RG-07)")
     assert strength.value is not None and strength.basis is not None and strength.unit is not None
     expected = strength.basis.removeprefix("par ").strip()
-    if expected.lower() != content_unit.lower():
-        raise ValueError(f"contenance en {content_unit}, teneur exprimée {strength.basis}")
-    labelled = strength.value * content
+    labelled = strength.value * content_in(content, content_unit, expected)
     if active_entity_factor is not None and not factor_reference:
         raise ValueError("un facteur de conversion doit citer sa référence documentée")
     return ActiveQuantity(

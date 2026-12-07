@@ -32,7 +32,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         schema="reg",
     )
-    op.create_index("authorisation_version_authorisation_id", "authorisation_version", ["authorisation_id"], schema="reg")
+    op.create_index(
+        "authorisation_version_authorisation_id", "authorisation_version", ["authorisation_id"], schema="reg"
+    )
     op.execute(
         "CREATE TRIGGER authorisation_version_append_only BEFORE UPDATE OR DELETE ON reg.authorisation_version "
         "FOR EACH ROW EXECUTE FUNCTION integration.reject_mutation()"

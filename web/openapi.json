@@ -31,31 +31,6 @@
         }
       }
     },
-    "/v1/substances": {
-      "get": {
-        "tags": [
-          "registre"
-        ],
-        "summary": "List Substances",
-        "operationId": "list_substances_v1_substances_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/SubstanceOut"
-                  },
-                  "type": "array",
-                  "title": "Response List Substances V1 Substances Get"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/categories": {
       "get": {
         "tags": [
@@ -629,6 +604,423 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BatchCheckResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/substances": {
+      "get": {
+        "tags": [
+          "référentiel"
+        ],
+        "summary": "List Substances",
+        "description": "Substances du référentiel ; `q` trouve une substance par l'un de ses synonymes (CT-REF-01).",
+        "operationId": "list_substances_v1_substances_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Dénomination, synonyme, n° CAS ou code ATCvet",
+              "title": "Q"
+            },
+            "description": "Dénomination, synonyme, n° CAS ou code ATCvet"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SubstanceOut"
+                  },
+                  "title": "Response List Substances V1 Substances Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/substances/{substance_id}": {
+      "get": {
+        "tags": [
+          "référentiel"
+        ],
+        "summary": "Substance Sheet",
+        "description": "Fiche de la substance : code ATCvet et ses groupes, catégories de l'OMSA et de l'OMS avec la version des listes\n(CT-AMR-01).",
+        "operationId": "substance_sheet_v1_substances__substance_id__get",
+        "parameters": [
+          {
+            "name": "substance_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Substance Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubstanceSheet"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/curation/substances": {
+      "post": {
+        "tags": [
+          "référentiel"
+        ],
+        "summary": "Create Substance",
+        "description": "CU-01 : substance avec synonymes et codes, classement antimicrobien et version des listes.",
+        "operationId": "create_substance_v1_curation_substances_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-recallpharma-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Recallpharma-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubstanceIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubstanceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/curation/substances/{substance_id}": {
+      "put": {
+        "tags": [
+          "référentiel"
+        ],
+        "summary": "Update Substance",
+        "description": "Modification motivée (RG-33). La dénomination d'une substance déjà présente dans un produit ne change pas :\nles listes de substances interdites la citent (RG-19) ; un autre nom s'ajoute en synonyme.",
+        "operationId": "update_substance_v1_curation_substances__substance_id__put",
+        "parameters": [
+          {
+            "name": "substance_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Substance Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-recallpharma-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Recallpharma-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubstanceUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubstanceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/curation/products": {
+      "get": {
+        "tags": [
+          "référentiel"
+        ],
+        "summary": "List Products",
+        "description": "Produits et présentations, pour le back-office du référentiel.",
+        "operationId": "list_products_v1_curation_products_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-recallpharma-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Recallpharma-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductRow"
+                  },
+                  "title": "Response List Products V1 Curation Products Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/curation/products/{product_id}/presentations": {
+      "post": {
+        "tags": [
+          "référentiel"
+        ],
+        "summary": "Add Presentation",
+        "description": "EXF-REF-03 : conditionnement, contenance et unité ; la quantité de substance active est calculée (RG-31). Une\ncontenance qu'aucune teneur ne permet d'exprimer (des comprimés pour une solution) est refusée.",
+        "operationId": "add_presentation_v1_curation_products__product_id__presentations_post",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-recallpharma-user",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Recallpharma-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresentationIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresentationOut"
                 }
               }
             }
@@ -6135,6 +6527,56 @@
         ],
         "title": "ActiveIn"
       },
+      "ActiveQuantityOut": {
+        "properties": {
+          "substance": {
+            "type": "string",
+            "title": "Substance"
+          },
+          "as_labelled": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Labelled"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
+          }
+        },
+        "type": "object",
+        "required": [
+          "substance",
+          "as_labelled",
+          "unit",
+          "notice"
+        ],
+        "title": "ActiveQuantityOut",
+        "description": "RG-31 : teneur × contenance, telle que déclarée sur l'étiquette ; `notice` explique un calcul impossible."
+      },
       "AlertControlIn": {
         "properties": {
           "approve": {
@@ -6543,6 +6985,24 @@
         ],
         "title": "AssessmentOut",
         "description": "Ce que tout canal doit afficher avec une AMM : statut calculé, preuve, bandeaux (RG-03, RG-14, RG-15)."
+      },
+      "AtcvetLevelOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "label"
+        ],
+        "title": "AtcvetLevelOut"
       },
       "AuditPage": {
         "properties": {
@@ -7167,6 +7627,28 @@
           "substance": {
             "type": "string",
             "title": "Substance"
+          },
+          "substance_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Substance Id"
+          },
+          "atcvet_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atcvet Code"
           },
           "strength_as_stated": {
             "type": "string",
@@ -9322,6 +9804,89 @@
         ],
         "title": "PayloadIn"
       },
+      "PresentationIn": {
+        "properties": {
+          "container": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 2,
+            "title": "Container"
+          },
+          "pack_size_value": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Pack Size Value"
+          },
+          "pack_size_unit": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Pack Size Unit"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "container",
+          "pack_size_value",
+          "pack_size_unit"
+        ],
+        "title": "PresentationIn"
+      },
+      "PresentationOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "container": {
+            "type": "string",
+            "title": "Container"
+          },
+          "pack_size_value": {
+            "type": "string",
+            "title": "Pack Size Value"
+          },
+          "pack_size_unit": {
+            "type": "string",
+            "title": "Pack Size Unit"
+          },
+          "quantities": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveQuantityOut"
+            },
+            "type": "array",
+            "title": "Quantities"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "container",
+          "pack_size_value",
+          "pack_size_unit",
+          "quantities"
+        ],
+        "title": "PresentationOut"
+      },
       "ProductComparisonOut": {
         "properties": {
           "product_id": {
@@ -9440,6 +10005,38 @@
         ],
         "title": "ProductIn"
       },
+      "ProductRow": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "designation": {
+            "type": "string",
+            "title": "Designation"
+          },
+          "presentations": {
+            "items": {
+              "$ref": "#/components/schemas/PresentationOut"
+            },
+            "type": "array",
+            "title": "Presentations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "designation",
+          "presentations"
+        ],
+        "title": "ProductRow",
+        "description": "Produit et ses présentations, pour le back-office du référentiel."
+      },
       "ProductSheet": {
         "properties": {
           "authorisation_id": {
@@ -9493,6 +10090,14 @@
             },
             "type": "array",
             "title": "Components"
+          },
+          "presentations": {
+            "items": {
+              "$ref": "#/components/schemas/PresentationOut"
+            },
+            "type": "array",
+            "title": "Presentations",
+            "default": []
           },
           "jurisdiction": {
             "$ref": "#/components/schemas/JurisdictionOut"
@@ -10784,26 +11389,63 @@
         ],
         "title": "SubstanceCandidate"
       },
-      "SubstanceOut": {
+      "SubstanceIn": {
         "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
           "inn_name": {
             "type": "string",
+            "maxLength": 200,
+            "minLength": 2,
             "title": "Inn Name"
+          },
+          "synonyms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Synonyms",
+            "default": []
+          },
+          "cas_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cas Number"
           },
           "atcvet_code": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 10
               },
               {
                 "type": "null"
               }
             ],
             "title": "Atcvet Code"
+          },
+          "is_antimicrobial": {
+            "type": "boolean",
+            "title": "Is Antimicrobial",
+            "default": false
+          },
+          "antimicrobial_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Antimicrobial Class"
           },
           "who_category": {
             "anyOf": [
@@ -10816,6 +11458,18 @@
             ],
             "title": "Who Category"
           },
+          "who_list_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who List Version"
+          },
           "woah_category": {
             "anyOf": [
               {
@@ -10826,6 +11480,125 @@
               }
             ],
             "title": "Woah Category"
+          },
+          "woah_list_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Woah List Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inn_name"
+        ],
+        "title": "SubstanceIn"
+      },
+      "SubstanceOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "inn_name": {
+            "type": "string",
+            "title": "Inn Name"
+          },
+          "synonyms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Synonyms",
+            "default": []
+          },
+          "cas_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cas Number"
+          },
+          "atcvet_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atcvet Code"
+          },
+          "is_antimicrobial": {
+            "type": "boolean",
+            "title": "Is Antimicrobial",
+            "default": false
+          },
+          "antimicrobial_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Antimicrobial Class"
+          },
+          "who_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who Category"
+          },
+          "who_list_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who List Version"
+          },
+          "woah_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Woah Category"
+          },
+          "woah_list_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Woah List Version"
           }
         },
         "type": "object",
@@ -10837,6 +11610,293 @@
           "woah_category"
         ],
         "title": "SubstanceOut"
+      },
+      "SubstanceSheet": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "inn_name": {
+            "type": "string",
+            "title": "Inn Name"
+          },
+          "synonyms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Synonyms",
+            "default": []
+          },
+          "cas_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cas Number"
+          },
+          "atcvet_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atcvet Code"
+          },
+          "is_antimicrobial": {
+            "type": "boolean",
+            "title": "Is Antimicrobial",
+            "default": false
+          },
+          "antimicrobial_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Antimicrobial Class"
+          },
+          "who_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who Category"
+          },
+          "who_list_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who List Version"
+          },
+          "woah_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Woah Category"
+          },
+          "woah_list_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Woah List Version"
+          },
+          "atcvet_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atcvet Label"
+          },
+          "atcvet_edition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atcvet Edition"
+          },
+          "atcvet_levels": {
+            "items": {
+              "$ref": "#/components/schemas/AtcvetLevelOut"
+            },
+            "type": "array",
+            "title": "Atcvet Levels"
+          },
+          "woah_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Woah Label"
+          },
+          "banners": {
+            "items": {
+              "$ref": "#/components/schemas/BannerOut"
+            },
+            "type": "array",
+            "title": "Banners"
+          },
+          "authorisations": {
+            "type": "integer",
+            "title": "Authorisations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "inn_name",
+          "atcvet_code",
+          "who_category",
+          "woah_category",
+          "atcvet_label",
+          "atcvet_edition",
+          "atcvet_levels",
+          "woah_label",
+          "banners",
+          "authorisations"
+        ],
+        "title": "SubstanceSheet",
+        "description": "Fiche d'une substance (EXF-REF-01, EXF-AMR-01, CT-AMR-01) : codes, synonymes, classement antimicrobien avec la\nversion de chaque liste, et AMM publiées qui la contiennent."
+      },
+      "SubstanceUpdate": {
+        "properties": {
+          "inn_name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Inn Name"
+          },
+          "synonyms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Synonyms",
+            "default": []
+          },
+          "cas_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cas Number"
+          },
+          "atcvet_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atcvet Code"
+          },
+          "is_antimicrobial": {
+            "type": "boolean",
+            "title": "Is Antimicrobial",
+            "default": false
+          },
+          "antimicrobial_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Antimicrobial Class"
+          },
+          "who_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who Category"
+          },
+          "who_list_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who List Version"
+          },
+          "woah_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Woah Category"
+          },
+          "woah_list_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Woah List Version"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inn_name",
+          "reason"
+        ],
+        "title": "SubstanceUpdate"
       },
       "ToolCallOut": {
         "properties": {

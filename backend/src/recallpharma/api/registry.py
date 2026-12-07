@@ -12,6 +12,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, object_session
 
 from recallpharma.api import schemas as s
+from recallpharma.api.presentations import presentation_out
 from recallpharma.api.problems import Problem
 from recallpharma.config import get_settings
 from recallpharma.db import mapping
@@ -114,21 +115,6 @@ def list_jurisdictions(db: DB) -> list[s.JurisdictionOut]:
     ]
 
 
-@router.get("/substances", response_model=list[s.SubstanceOut])
-def list_substances(db: DB) -> list[s.SubstanceOut]:
-    rows = db.scalars(select(m.Substance).order_by(m.Substance.inn_name))
-    return [
-        s.SubstanceOut(
-            id=x.id,
-            inn_name=x.inn_name,
-            atcvet_code=x.atcvet_code,
-            who_category=x.who_category,
-            woah_category=x.woah_category,
-        )
-        for x in rows
-    ]
-
-
 def _in_category(category: Category) -> Select[str]:
     """AMM dont au moins une substance a un code ATCvet de la catégorie."""
     return (
@@ -213,6 +199,7 @@ def search(
                 unaccent(func.lower(m.Product.designation)).like(pattern),
                 unaccent(func.lower(m.Product.name)).like(pattern),
                 unaccent(func.lower(m.Substance.inn_name)).like(pattern),
+                unaccent(func.lower(func.array_to_string(m.Substance.synonyms, " | "))).like(pattern),  # CT-REF-01
                 unaccent(func.lower(m.Authorisation.holder)).like(pattern),
                 m.Authorisation.ma_number_normalized.like(number),
                 func.similarity(unaccent(func.lower(m.Substance.inn_name)), term) > 0.4,  # fautes de frappe
@@ -336,6 +323,8 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
         components=[
             s.ComponentOut(
                 substance=c.substance.inn_name,
+                substance_id=c.substance.id,
+                atcvet_code=c.substance.atcvet_code,
                 strength_as_stated=c.strength_as_stated,
                 strength_value=c.strength_value,
                 strength_unit=c.strength_unit,
@@ -345,6 +334,7 @@ def product_sheet(db: DB, authorisation_id: str, as_of: AsOf = None, known_at: K
             )
             for c in p.components
         ],
+        presentations=[presentation_out(x) for x in p.presentations],
         jurisdiction=s.JurisdictionOut(code=j.code, name=j.name, kind=j.kind, timezone=j.timezone, members=j.members),
         valid_in=[
             s.JurisdictionOut(code=x.code, name=x.name, kind=x.kind, timezone=x.timezone, members=x.members)

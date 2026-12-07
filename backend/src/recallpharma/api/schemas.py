@@ -31,9 +31,82 @@ class JurisdictionOut(BaseModel):
 class SubstanceOut(BaseModel):
     id: str
     inn_name: str
+    synonyms: list[str] = []
+    cas_number: str | None = None
     atcvet_code: str | None
+    is_antimicrobial: bool = False
+    antimicrobial_class: str | None = None
     who_category: str | None
+    who_list_version: str | None = None  # D3 M8 : version de la liste qui a fixé la catégorie
     woah_category: str | None
+    woah_list_version: str | None = None
+
+
+class AtcvetLevelOut(BaseModel):
+    code: str
+    label: str
+
+
+class SubstanceSheet(SubstanceOut):
+    """Fiche d'une substance (EXF-REF-01, EXF-AMR-01, CT-AMR-01) : codes, synonymes, classement antimicrobien avec la
+    version de chaque liste, et AMM publiées qui la contiennent."""
+
+    atcvet_label: str | None
+    atcvet_edition: str | None
+    atcvet_levels: list[AtcvetLevelOut]  # groupes ATCvet qui contiennent le code, du plus large au plus fin
+    woah_label: str | None
+    banners: list[BannerOut]  # RG-20 : bandeau dû à la catégorie de l'OMS
+    authorisations: int  # AMM publiées dont le produit contient la substance
+
+
+class SubstanceIn(BaseModel):
+    inn_name: str = Field(min_length=2, max_length=200)
+    synonyms: list[str] = Field(default=[], max_length=30)
+    cas_number: str | None = Field(None, max_length=20)
+    atcvet_code: str | None = Field(None, max_length=10)
+    is_antimicrobial: bool = False
+    antimicrobial_class: str | None = Field(None, max_length=200)
+    who_category: str | None = None
+    who_list_version: str | None = Field(None, max_length=50)
+    woah_category: str | None = None
+    woah_list_version: str | None = Field(None, max_length=50)
+
+
+class SubstanceUpdate(SubstanceIn):
+    reason: str = Field(min_length=5, max_length=500)  # RG-33 : motif obligatoire pour une modification
+
+
+class ActiveQuantityOut(BaseModel):
+    """RG-31 : teneur × contenance, telle que déclarée sur l'étiquette ; `notice` explique un calcul impossible."""
+
+    substance: str
+    as_labelled: Decimal | None
+    unit: str | None
+    notice: str | None
+
+
+class PresentationOut(BaseModel):
+    id: int
+    container: str
+    pack_size_value: Decimal
+    pack_size_unit: str
+    quantities: list[ActiveQuantityOut]
+
+
+class PresentationIn(BaseModel):
+    container: str = Field(min_length=2, max_length=100)
+    pack_size_value: Decimal = Field(gt=0, max_digits=20, decimal_places=8)
+    pack_size_unit: str = Field(min_length=1, max_length=30)
+    reason: str | None = Field(None, max_length=500)
+
+
+class ProductRow(BaseModel):
+    """Produit et ses présentations, pour le back-office du référentiel."""
+
+    id: str
+    name: str
+    designation: str
+    presentations: list[PresentationOut]
 
 
 class AssessmentOut(BaseModel):
@@ -94,6 +167,8 @@ class SearchFiltersOut(BaseModel):
 
 class ComponentOut(BaseModel):
     substance: str
+    substance_id: str | None = None  # ouvre la fiche de la substance
+    atcvet_code: str | None = None
     strength_as_stated: str
     strength_value: Decimal | None
     strength_unit: str | None
@@ -195,6 +270,7 @@ class ProductSheet(BaseModel):
     known_at: date | None
     identity: dict[str, str | list[str] | None]
     components: list[ComponentOut]
+    presentations: list[PresentationOut] = []  # EXF-REF-03, quantité de substance active calculée (RG-31)
     jurisdiction: JurisdictionOut
     valid_in: list[JurisdictionOut] = []  # RG-05 : la juridiction d'une AMM nationale, les membres d'une communautaire
     regulation: dict[str, str | int | bool | date | None]

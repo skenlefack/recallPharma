@@ -134,13 +134,20 @@ def substance_banners(substances: Iterable[Substance], jurisdiction: Jurisdictio
                     "denrées. Ce n'est pas une interdiction nationale.",
                 )
             )
-        if s.who_category is WhoCategory.HIGHEST_PRIORITY:
-            out.append(Banner("RG-20", BannerLevel.ORANGE, _WHO_HIGHEST_PRIORITY))
-        elif s.who_category is WhoCategory.CRITICAL:
-            out.append(Banner("RG-20", BannerLevel.GREY, _WHO_CRITICAL))
-        elif s.who_category is WhoCategory.HUMAN_ONLY:
-            out.append(Banner("RG-20", BannerLevel.RED, _WHO_HUMAN_ONLY))
+        if (who := who_banner(s.who_category)) is not None:
+            out.append(who)
     return out
+
+
+def who_banner(category: WhoCategory | None) -> Banner | None:
+    """RG-20 : bandeau dû à la catégorie de l'OMS, quelle que soit la juridiction."""
+    if category is WhoCategory.HIGHEST_PRIORITY:
+        return Banner("RG-20", BannerLevel.ORANGE, _WHO_HIGHEST_PRIORITY)
+    if category is WhoCategory.CRITICAL:
+        return Banner("RG-20", BannerLevel.GREY, _WHO_CRITICAL)
+    if category is WhoCategory.HUMAN_ONLY:
+        return Banner("RG-20", BannerLevel.RED, _WHO_HUMAN_ONLY)
+    return None
 
 
 def record_banners(ma: MarketingAuthorisation) -> list[Banner]:

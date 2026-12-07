@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { AssessmentLine, Banners, EvidenceBadge, NoticeBox, SourceLine, SourcePageLink, statusTone } from "@/components/regulatory";
 import { BatchCheckForm, ProposeUpdateButton, WithdrawalCalculator } from "@/components/SheetTools";
 import { ApiError, type ProductSheet, type Schemas, api, query } from "@/lib/api";
+import { formatQuantity } from "@/lib/quantity";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ as_of?: string; known_at?: string }> };
 
@@ -131,6 +132,7 @@ export default async function SheetPage({ params, searchParams }: Props) {
               <thead>
                 <tr>
                   <th>Substance</th>
+                  <th>ATCvet</th>
                   <th>Teneur déclarée</th>
                   <th>Teneur normalisée</th>
                   <th>OMS 2024</th>
@@ -140,7 +142,8 @@ export default async function SheetPage({ params, searchParams }: Props) {
               <tbody>
                 {sheet.components.map((c) => (
                   <tr key={c.substance}>
-                    <td>{c.substance}</td>
+                    <td>{c.substance_id ? <Link href={`/substances/${c.substance_id}`}>{c.substance}</Link> : c.substance}</td>
+                    <td className="mono small">{c.atcvet_code ?? "—"}</td>
                     <td>{c.strength_as_stated}</td>
                     <td>{c.strength_value ? `${Number(c.strength_value)} ${c.strength_unit} ${c.strength_basis}` : "ambiguë"}</td>
                     <td>{c.who_category ?? "—"}</td>
@@ -151,6 +154,43 @@ export default async function SheetPage({ params, searchParams }: Props) {
             </table>
           </div>
           <SourceLine source={source.components} />
+          <h3>Présentations</h3>
+          {sheet.presentations.length === 0 ? (
+            <p className="muted small">Aucune présentation enregistrée.</p>
+          ) : (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Conditionnement</th>
+                    <th>Contenance</th>
+                    <th>Substance active par présentation</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sheet.presentations.map((p) => (
+                    <tr key={p.id}>
+                      <td>{p.container}</td>
+                      <td>
+                        {Number(p.pack_size_value).toLocaleString("fr-FR")} {p.pack_size_unit}
+                      </td>
+                      <td>
+                        {p.quantities.map((q) => (
+                          <div key={q.substance}>
+                            {q.substance} :{" "}
+                            {q.as_labelled !== null && q.unit ? formatQuantity(q.as_labelled, q.unit) : <span className="muted">{q.notice}</span>}
+                          </div>
+                        ))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {sheet.presentations.length > 0 && (
+            <p className="muted small">Quantité calculée : teneur × contenance, telle que déclarée sur l&apos;étiquette (RG-31).</p>
+          )}
         </div>
       </section>
 

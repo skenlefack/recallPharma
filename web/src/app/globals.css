@@ -5041,3 +5041,27 @@ a.admin-kpi:hover::after {
   flex: 1 1 240px;
   height: 38px;
 }
+
+/* Fiche substance : niveaux ATCvet, du groupe principal au code de la substance (EXF-AMR-01). */
+.atc-levels {
+  margin: 0 0 8px;
+  padding-left: 0;
+  list-style: none;
+}
+.atc-levels li {
+  padding: 3px 0;
+}
+.atc-levels li + li {
+  padding-left: 14px;
+  border-left: 2px solid var(--border);
+  margin-left: 6px;
+}
+.atc-levels .mono {
+  display: inline-block;
+  min-width: 80px;
+}
+
+/* Recherche : substances désignées par le texte, synonymes compris (CT-REF-01). */
+.substance-hits {
+  margin: 4px 0 8px;
+}

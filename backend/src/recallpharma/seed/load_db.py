@@ -5,9 +5,11 @@ Refuse de s'exécuter sur une base qui contient déjà des AMM, pour ne jamais m
 
 from __future__ import annotations
 
+import json
 import sys
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func, select
@@ -21,6 +23,8 @@ from recallpharma.domain.identifiers import normalise_ma_number
 from recallpharma.domain.passages import split_section
 from recallpharma.seed.a10 import DEFAULT_PATH, load
 from recallpharma.seed.spc_texts import SPECIMEN, spc_sections
+
+REFERENCE_PATH = Path(__file__).with_name("A10-referentiel.json")
 
 
 def _source_key(src: dict[str, Any]) -> tuple[str, str, str, bool]:
@@ -64,10 +68,65 @@ def load_spc_texts(session: Session, raw: dict[str, Any]) -> int:
     return added
 
 
+def load_atcvet(session: Session, reference: dict[str, Any]) -> None:
+    """Index ATCvet de démonstration : ajoute les codes absents, complète les libellés provisoires."""
+    edition = reference["meta"]["atcvet_edition"]
+    terms = {t.code: t for t in session.scalars(select(m.AtcvetTerm))}
+    for code, label in reference["atcvet"].items():
+        if code not in terms:
+            session.add(m.AtcvetTerm(code=code, label=label, edition=edition))
+        elif terms[code].edition == "non précisée":
+            terms[code].label, terms[code].edition = label, edition
+    session.flush()
+
+
+def load_reference(session: Session, path: Path = REFERENCE_PATH) -> int:
+    """Compléments du référentiel (EXF-REF-01, EXF-REF-03, EXF-AMR-01) : synonymes, numéros CAS, classe et versions
+    des listes OMS et OMSA, présentations. Seules les données encore vides sont remplies : la commande se rejoue sur
+    une base déjà chargée sans écraser une saisie."""
+    reference = json.loads(path.read_text(encoding="utf-8"))
+    meta = reference["meta"]
+    load_atcvet(session, reference)
+    for sid, extra in reference["substances"].items():
+        sub = session.get(m.Substance, sid)
+        if sub is None:
+            continue
+        if not sub.synonyms:
+            sub.synonyms = extra.get("synonyms", [])
+        sub.cas_number = sub.cas_number or extra.get("cas_number")
+        if sub.is_antimicrobial:
+            sub.antimicrobial_class = sub.antimicrobial_class or extra.get("antimicrobial_class")
+        if sub.who_category and not sub.who_list_version:
+            sub.who_list_version = meta["who_list_version"]
+        if sub.woah_category and not sub.woah_list_version:
+            sub.woah_list_version = meta["woah_list_version"]
+    added = 0
+    for p in reference["presentations"]:
+        product = session.get(m.Product, p["product_id"])
+        size = Decimal(str(p["pack_size_value"]))
+        if product is None or any(
+            (x.container, x.pack_size_value, x.pack_size_unit) == (p["container"], size, p["pack_size_unit"])
+            for x in product.presentations
+        ):
+            continue
+        product.presentations.append(
+            m.Presentation(
+                container=p["container"],
+                pack_size_value=size,
+                pack_size_unit=p["pack_size_unit"],
+                recorded_by="système:amorçage",
+            )
+        )
+        added += 1
+    session.flush()
+    return added
+
+
 def load_a10(session: Session) -> int:
     if session.scalar(select(func.count()).select_from(m.Authorisation)):
         raise RuntimeError("la base contient déjà des AMM : chargement du jeu de démonstration refusé")
     raw = load(DEFAULT_PATH).raw
+    load_atcvet(session, json.loads(REFERENCE_PATH.read_text(encoding="utf-8")))
 
     for j in raw["jurisdictions"]:
         session.add(
@@ -206,6 +265,7 @@ def load_a10(session: Session) -> int:
         # Historique (EXF-REF-07) : état initial valable et connu depuis l'octroi, comme les événements.
         record_version(session, ma, ma.grant_date, recorded_at=datetime.combine(ma.grant_date, time.min, tzinfo=UTC))
     load_spc_texts(session, raw)
+    load_reference(session)
 
     for al in raw["alerts"]:
         session.add(
@@ -239,6 +299,9 @@ def main() -> None:
     with session_factory()() as session, session.begin():
         if "--rcp" in sys.argv:  # base déjà chargée : ajoute seulement les textes de RCP manquants
             print(f"{load_spc_texts(session, load(DEFAULT_PATH).raw)} rubriques de RCP ajoutées.", file=sys.stderr)
+            return
+        if "--referentiel" in sys.argv:  # base déjà chargée : synonymes, CAS, index ATCvet, présentations
+            print(f"{load_reference(session)} présentations ajoutées.", file=sys.stderr)
             return
         count = load_a10(session)
     print(f"{count} AMM fictives chargées.", file=sys.stderr)
