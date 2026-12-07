@@ -5,7 +5,8 @@
 # « recallvet_recallvet » ; le port 127.0.0.1:8091 sert aux contrôles par SSH. Keycloak reste interne : le BFF lui
 # transmet identifiant et mot de passe par le canal serveur, le navigateur ne le voit jamais.
 # Sans processeur graphique ni mémoire pour un modèle, ni passerelle d'IA ni Ollama : le Copilot est indisponible et
-# la recherche dans les RCP reste en plein texte. Les limites de mémoire protègent les deux autres applications.
+# la recherche dans les RCP joint au plein texte l'encodeur lexical par hachage (même racine, pas le sens ni une autre
+# langue) au lieu de bge-m3. Les limites de mémoire protègent les deux autres applications.
 
 name: recallpharma
 
@@ -21,7 +22,7 @@ x-backend-env: &backend-env
   RECALLPHARMA_KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET}
   RECALLPHARMA_MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY}
   RECALLPHARMA_COPILOT_TOKEN_SECRET: ${COPILOT_TOKEN_SECRET}
-  RECALLPHARMA_EMBED_TIMEOUT_S: "1"
+  RECALLPHARMA_EMBED_BASE_URL: "hash:"  # encodeur lexical, calculé dans l'API : aucun service à joindre
   RECALLPHARMA_STORAGE_DIR: /app/var/documents
 
 services:

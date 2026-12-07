@@ -90,7 +90,8 @@ ensuite) ; ils remplacent les secrets de développement des clients du royaume. 
 (`ssl/sites/recallpharma.conf`) par le réseau partagé, sans port public. La configuration est contrôlée (`nginx -t`)
 avant chaque rechargement. Le certificat Let's Encrypt est demandé dès que le domaine pointe sur le serveur : relancer le
 script après la mise en place du DNS. Le certbot de RecallVet renouvelle le certificat et une tâche cron du serveur recharge nginx chaque nuit à 4 h 30 (UTC). Keycloak reste interne. Le Copilot est indisponible (pas de mémoire pour un
-modèle) et la recherche dans les RCP reste en plein texte. Comptes : ceux du royaume de démonstration.
+modèle). La recherche dans les RCP joint au plein texte l'encodeur lexical par hachage (`RECALLPHARMA_EMBED_BASE_URL=hash:`)
+à la place de bge-m3, faute de mémoire : il rapproche les mots de même racine, ni le sens ni une autre langue. Comptes : ceux du royaume de démonstration.
 
 ## Circuit de validation
 
